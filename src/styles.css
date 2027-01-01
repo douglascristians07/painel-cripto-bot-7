@@ -88,7 +88,7 @@ body {
 .deck { max-width: 1040px; margin: 0 auto; position: relative; z-index: 1; }
 .layout-lista .deck { max-width: 480px; }
 .layout-painel { overflow-x: auto; }
-.layout-painel .deck { margin: 0; }
+.layout-painel .deck { margin: 0; max-width: none; }
 
 .card {
   background: var(--card);
@@ -127,6 +127,7 @@ body {
   margin: 0 auto;
 }
 .layout-lista .topbar { max-width: 480px; }
+.layout-painel .topbar { max-width: none; width: 100%; margin: 0; }
 .brand { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .brand strong { font-weight: 800; font-size: 15px; letter-spacing: -0.3px; white-space: nowrap; }
 .brand span { font-family: ui-monospace, monospace; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -194,8 +195,10 @@ body {
   letter-spacing: -1.5px;
   line-height: 1.02;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .hero-meta { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.hero-meta .mono, .stats b, .kv b, .chip { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .chip {
   color: #fff;
   font-family: ui-monospace, monospace;
@@ -204,9 +207,9 @@ body {
   padding: 3px 9px;
   border-radius: 999px;
 }
-.stats { display: grid; gap: 5px; font-size: 12.5px; }
-.stats div { display: flex; justify-content: space-between; align-items: baseline; }
-.stats span { color: var(--muted); }
+.stats { display: grid; gap: 5px; font-size: 12.5px; min-width: 0; }
+.stats div { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.stats span { color: var(--muted); white-space: nowrap; }
 .stats b { font-variant-numeric: tabular-nums; }
 
 .row1, .mid, .bot { display: grid; gap: 10px; margin-top: 10px; }
@@ -240,8 +243,9 @@ body {
 
 .stopgrid { display: grid; grid-template-columns: 1fr 118px; gap: 10px; align-items: center; }
 .kv { display: grid; gap: 2px; margin-top: 6px; font-family: ui-monospace, monospace; font-size: 10.5px; }
-.kv div { display: flex; justify-content: space-between; gap: 6px; }
-.kv span { color: var(--muted); }
+.kv div { display: flex; justify-content: space-between; gap: 10px; }
+.kv span { color: var(--muted); white-space: nowrap; }
+.kv b { white-space: nowrap; }
 
 .switches { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .sw { display: flex; flex-direction: column; align-items: center; gap: 4px; }
@@ -324,7 +328,7 @@ body {
 .pos-card { border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; background: var(--tile); }
 .desk-table { display: none; overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-family: ui-monospace, monospace; font-size: 11.5px; }
-th, td { padding: 6px 4px; text-align: right; }
+th, td { padding: 6px 8px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 th { color: var(--muted); font-weight: 600; }
 td:first-child, th:first-child { text-align: left; }
 tr + tr td { border-top: 1px solid var(--line); }
@@ -410,22 +414,50 @@ tr + tr td { border-top: 1px solid var(--line); }
 .layout-lista .charts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 
 .layout-painel .page,
-.layout-painel { padding: 14px 8px 32px; }
+.layout-painel { padding: 14px 12px 32px; }
 .layout-painel .card { padding: 14px; }
 .layout-painel .title { font-size: 13.5px; }
 .layout-painel .balance { font-size: 44px; }
-.layout-painel .hero { grid-template-columns: 230px 1fr 155px; padding: 14px 20px; }
-.layout-painel .row1 { grid-template-columns: 42% 1fr; gap: 12px; margin-top: 12px; }
-.layout-painel .mid { grid-template-columns: 235px 1fr 235px; gap: 12px; margin-top: 12px; align-items: stretch; }
-.layout-painel .bot { grid-template-columns: 54% 1fr; gap: 12px; margin-top: 12px; }
+.layout-painel .hero { grid-template-columns: minmax(220px, 0.85fr) minmax(240px, 1.5fr) minmax(168px, 0.55fr); padding: 14px 20px; }
+.layout-painel .row1 { grid-template-columns: minmax(280px, 0.92fr) minmax(340px, 1.18fr); gap: 12px; margin-top: 12px; }
+.layout-painel .mid { grid-template-columns: minmax(230px, 0.78fr) minmax(280px, 1.4fr) minmax(230px, 0.78fr); gap: 12px; margin-top: 12px; align-items: stretch; }
+.layout-painel .bot { grid-template-columns: minmax(0, 1.35fr) minmax(260px, 0.9fr); gap: 12px; margin-top: 12px; }
 .layout-painel .col { gap: 12px; }
 .layout-painel .arena { min-height: 370px; }
 .layout-painel .octo-layer { z-index: 1; pointer-events: none; }
 .layout-painel .card, .layout-painel .hero { z-index: 2; }
-.layout-painel .stopgrid { grid-template-columns: 1fr 145px; }
+.layout-painel .stopgrid { grid-template-columns: minmax(0, 1fr) minmax(158px, 210px); }
 .layout-painel .pos-cards { display: none; }
 .layout-painel .desk-table { display: block; }
 .layout-painel .rules { grid-template-columns: repeat(auto-fit, minmax(215px, 1fr)); }
+
+@media (min-width: 1280px) {
+  .layout-painel { padding: 16px 20px 36px; }
+  .layout-painel .card { padding: 16px; }
+  .layout-painel .title { font-size: 15px; }
+  .layout-painel .sub { font-size: 12px; white-space: nowrap; }
+  .layout-painel .balance { font-size: 52px; }
+  .layout-painel .stats { font-size: 14px; }
+  .layout-painel .kv { font-size: 12.5px; }
+  .layout-painel table { font-size: 13px; }
+  .layout-painel .hero { padding: 18px 24px; }
+  .layout-painel .arena { min-height: 420px; }
+  .layout-painel .row1, .layout-painel .mid, .layout-painel .bot { gap: 14px; margin-top: 14px; }
+}
+@media (min-width: 1600px) {
+  .layout-painel { padding: 18px 28px 40px; }
+  .layout-painel .card { padding: 18px; }
+  .layout-painel .title { font-size: 16px; }
+  .layout-painel .sub { font-size: 12.5px; }
+  .layout-painel .balance { font-size: 58px; }
+  .layout-painel .stats { font-size: 15px; }
+  .layout-painel .kv { font-size: 13.5px; }
+  .layout-painel table { font-size: 14px; }
+  .layout-painel th, .layout-painel td { padding: 8px 12px; }
+  .layout-painel .arena { min-height: 470px; }
+  .layout-painel .hero { grid-template-columns: minmax(260px, 0.8fr) minmax(320px, 1.6fr) minmax(190px, 0.5fr); }
+  .layout-painel .mid { grid-template-columns: minmax(270px, 0.72fr) minmax(360px, 1.5fr) minmax(270px, 0.72fr); }
+}
 
 @media (max-width: 420px) {
   .brand span { display: none; }

@@ -161,6 +161,7 @@ export default function App() {
   const [wide, setWide] = useState(() => readLayout() === "painel" || window.innerWidth >= 780);
   const [painelScale, setPainelScale] = useState(1);
   const [painelH, setPainelH] = useState(0);
+  const [painelFluid, setPainelFluid] = useState(() => readLayout() === "painel" && window.innerWidth >= 1056);
   const [focus, setFocus] = useState<PanelId>("stop");
   const [stampIdx, setStampIdx] = useState(0);
   const [stopIdx, setStopIdx] = useState(0);
@@ -215,10 +216,18 @@ export default function App() {
       if (layout !== "painel") {
         setPainelScale(1);
         setPainelH(0);
+        setPainelFluid(false);
         return;
       }
       const avail = Math.max(280, window.innerWidth - 16);
-      const next = Math.min(1, avail / 1040);
+      if (avail >= 1040) {
+        setPainelFluid(true);
+        setPainelScale(1);
+        setPainelH(0);
+        return;
+      }
+      setPainelFluid(false);
+      const next = avail / 1040;
       setPainelScale(next);
       const box = deckBoxRef.current;
       if (box) setPainelH(box.offsetHeight * next);
@@ -377,12 +386,15 @@ export default function App() {
       <div
         className="deck"
         ref={deckBoxRef}
-        style={layout === "painel" ? {
+        style={layout === "painel" ? (painelFluid ? {
+          width: "100%",
+          maxWidth: "none",
+        } : {
           width: 1040,
           maxWidth: 1040,
           transform: painelScale < 1 ? "scale(" + painelScale + ")" : undefined,
           transformOrigin: "top left",
-        } : undefined}
+        }) : undefined}
       >
         <div className="card hero">
           <div>
