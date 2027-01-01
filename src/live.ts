@@ -37,6 +37,11 @@ export type Closed = {
   reason: "alvo" | "stop" | "lucro" | "perda" | "anterior";
 };
 
+export type ClosedTrade = Closed & {
+  side: "long" | "short" | "";
+  entry: number | null;
+};
+
 export type WatchCoin = {
   coin: string;
   mark: number;
@@ -169,6 +174,16 @@ export function groupClosed(fills: Fill[], exits: { coin: string; t: number; kin
     else c.reason = c.pnl - c.fee >= 0 ? "lucro" : "perda";
   }
   return out;
+}
+
+export function enrichClosed(fills: Fill[], closed: Closed[]): ClosedTrade[] {
+  const sorted = [...fills].sort((a, b) => a.t - b.t || a.tid - b.tid);
+  return closed.map((c) => {
+    const closeFill = [...sorted].reverse().find((f) => f.coin === c.coin && isClose(f.dir) && Math.abs(f.t - c.t) <= 120000);
+    const side: ClosedTrade["side"] = closeFill?.dir.includes("Short") ? "short" : closeFill?.dir.includes("Long") ? "long" : "";
+    const openFill = [...sorted].reverse().find((f) => f.coin === c.coin && f.dir.includes("Open") && f.t <= c.t);
+    return { ...c, side, entry: openFill ? openFill.px : null };
+  });
 }
 
 export class LiveFeed {

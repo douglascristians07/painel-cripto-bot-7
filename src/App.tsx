@@ -2,8 +2,11 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 import {
   ACCOUNT, BOT_START, brt, brtDayStart, coinStyle, fmtK, px, shortAddr, signedPct, signedUsd, usd,
 } from "./format";
-import { LiveFeed, type Closed, type LiveEvent, type Position, type Snapshot } from "./live";
+import { enrichClosed, LiveFeed, type Closed, type LiveEvent, type Position, type Snapshot } from "./live";
 import { OctopusLayer, type PanelId } from "./Octopus";
+import { applyChrome, LAYOUT_KEY, readLayout, readTheme, THEME_KEY, writePref, type Layout, type Theme } from "./prefs";
+import { SettingsButton, SettingsPanel } from "./Settings";
+import { ClosedTradesSheet } from "./ClosedTrades";
 
 function CoinBadge({ coin, size = 24 }: { coin: string; size?: number }) {
   const [bg, fg, glyph] = coinStyle(coin);
@@ -89,7 +92,7 @@ function Candles({
           <rect x={w - padX - 18} y={y(stop) - 4} width="18" height="8" rx="4" fill="#2563EB" />
         </g>
       )}
-      <circle cx={padX + (ohlc.length - 0.5) * step} cy={y(last[3])} r="3.4" fill={last[3] >= (entry ?? last[0]) ? "#10B981" : "#EF4444"} stroke="#fff" strokeWidth="1.2" />
+      <circle cx={padX + (ohlc.length - 0.5) * step} cy={y(last[3])} r="3.4" fill={last[3] >= (entry ?? last[0]) ? "#10B981" : "#EF4444"} stroke="var(--card)" strokeWidth="1.2" />
     </svg>
   );
 }
@@ -120,11 +123,11 @@ function HeroChart({ pts }: { pts: number[] }) {
       </defs>
       <path d={area} fill="url(#cb7area)" />
       <path d={line} fill="none" stroke={col} strokeWidth="2.2" strokeLinecap="round" />
-      <circle cx={x(midIdx)} cy={y(pts[midIdx])} r="3" fill="#fff" stroke={col} strokeWidth="1.6" />
-      <text x={x(midIdx)} y={Math.max(12, y(pts[midIdx]) - 9)} fontSize="9.5" fontFamily="ui-monospace, monospace" fontWeight="700" fill="#12161C" textAnchor="middle">
+      <circle cx={x(midIdx)} cy={y(pts[midIdx])} r="3" fill="var(--card)" stroke={col} strokeWidth="1.6" />
+      <text x={x(midIdx)} y={Math.max(12, y(pts[midIdx]) - 9)} fontSize="9.5" fontFamily="ui-monospace, monospace" fontWeight="700" fill="var(--ink)" textAnchor="middle">
         {signedUsd(pts[midIdx])}
       </text>
-      <circle cx={x(pts.length - 1)} cy={y(last)} r="3.6" fill={col} stroke="#fff" strokeWidth="1.5" />
+      <circle cx={x(pts.length - 1)} cy={y(last)} r="3.6" fill={col} stroke="var(--card)" strokeWidth="1.5" />
     </svg>
   );
 }
@@ -151,7 +154,13 @@ function statusLabel(s: Snapshot["status"], at: number): string {
 export default function App() {
   const [snap, setSnap] = useState<Snapshot | null>(null);
   const [now, setNow] = useState(Date.now());
-  const [wide, setWide] = useState(() => window.innerWidth >= 780);
+  const [theme, setTheme] = useState<Theme>(() => readTheme());
+  const [layout, setLayout] = useState<Layout>(() => readLayout());
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [tradesOpen, setTradesOpen] = useState(false);
+  const [wide, setWide] = useState(() => readLayout() === "painel" || window.innerWidth >= 780);
+  const [painelScale, setPainelScale] = useState(1);
+  const [painelH, setPainelH] = useState(0);
   const [focus, setFocus] = useState<PanelId>("stop");
   const [stampIdx, setStampIdx] = useState(0);
   const [stopIdx, setStopIdx] = useState(0);
@@ -160,6 +169,7 @@ export default function App() {
   const [slamKey, setSlamKey] = useState(0);
 
   const deckRef = useRef<HTMLDivElement | null>(null);
+  const deckBoxRef = useRef<HTMLDivElement | null>(null);
   const arenaRef = useRef<HTMLDivElement | null>(null);
   const panelRefs = useRef<Partial<Record<PanelId, HTMLDivElement | null>>>({});
   const closedRef = useRef<Closed[]>([]);
@@ -188,10 +198,41 @@ export default function App() {
 
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), 1000);
-    const onResize = () => setWide(window.innerWidth >= 780);
+    const onResize = () => setWide(layout === "painel" || window.innerWidth >= 780);
     window.addEventListener("resize", onResize);
     return () => { window.clearInterval(id); window.removeEventListener("resize", onResize); };
-  }, []);
+  }, [layout]);
+
+  useEffect(() => {
+    applyChrome(theme, layout);
+    writePref(THEME_KEY, theme);
+    writePref(LAYOUT_KEY, layout);
+    setWide(layout === "painel" || window.innerWidth >= 780);
+  }, [theme, layout]);
+
+  useEffect(() => {
+    const measure = () => {
+      if (layout !== "painel") {
+        setPainelScale(1);
+        setPainelH(0);
+        return;
+      }
+      const avail = Math.max(280, window.innerWidth - 16);
+      const next = Math.min(1, avail / 1040);
+      setPainelScale(next);
+      const box = deckBoxRef.current;
+      if (box) setPainelH(box.offsetHeight * next);
+    };
+    measure();
+    const box = deckBoxRef.current;
+    const ro = typeof ResizeObserver !== "undefined" && box ? new ResizeObserver(measure) : null;
+    if (box && ro) ro.observe(box);
+    window.addEventListener("resize", measure);
+    return () => {
+      window.removeEventListener("resize", measure);
+      ro?.disconnect();
+    };
+  }, [layout, snap, theme]);
 
   const positions = snap?.positions ?? [];
   const fills = snap?.fills ?? [];
@@ -215,6 +256,7 @@ export default function App() {
   }, [closed]);
 
   const recentClosed = useMemo(() => [...closed].reverse(), [closed]);
+  const closedTrades = useMemo(() => enrichClosed(snap?.fills ?? [], closed), [snap, closed]);
   const stamp = recentClosed.length ? recentClosed[stampIdx % recentClosed.length] : null;
   const sortedPos = useMemo(() => [...positions].sort((a, b) => b.upnl - a.upnl), [positions]);
   const best = sortedPos[0];
@@ -297,34 +339,58 @@ export default function App() {
   const dotClass = "dot" + (live === "ao vivo" || live === "consulta" ? " on" : live === "atrasado" || live === "sem sinal" ? " bad" : "");
 
   return (
-    <div className="page">
-      <div className="deck">
-        <div className="topbar">
-          <div className="brand">
-            <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
-              <circle cx="12" cy="12" r="11" fill="#12161C" />
-              <g transform="rotate(-26 12 12)">
-                <rect x="7.5" y="7.5" width="3.2" height="9" rx="1.6" fill="#FFFFFF" />
-                <rect x="13.3" y="7.5" width="3.2" height="9" rx="1.6" fill="#FFFFFF" />
-              </g>
-            </svg>
-            <strong>CRIPTO BOT 7</strong>
-            <span>painel polvo · dinheiro real</span>
-          </div>
-          <div className="livebox">
-            <span className="mono" style={{ fontSize: 11.5, color: "#7A8491" }}>{brt(now)} BRT</span>
-            <span className="livepill"><span className={dotClass} />{statusLabel(live, snap?.at ?? 0)}</span>
-          </div>
+    <div className={"page layout-" + layout + " theme-" + theme}>
+      <div className="topbar">
+        <div className="brand">
+          <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="11" fill="#12161C" />
+            <g transform="rotate(-26 12 12)">
+              <rect x="7.5" y="7.5" width="3.2" height="9" rx="1.6" fill="#FFFFFF" />
+              <rect x="13.3" y="7.5" width="3.2" height="9" rx="1.6" fill="#FFFFFF" />
+            </g>
+          </svg>
+          <strong>CRIPTO BOT 7</strong>
+          <span>painel polvo · dinheiro real</span>
         </div>
-
+        <div className="settings-wrap">
+          <SettingsButton open={settingsOpen} onToggle={() => setSettingsOpen((v) => !v)} />
+          {settingsOpen && (
+            <SettingsPanel
+              theme={theme}
+              layout={layout}
+              onTheme={setTheme}
+              onLayout={setLayout}
+              onClose={() => setSettingsOpen(false)}
+            />
+          )}
+        </div>
+        <div className="livebox">
+          <span className="mono clock">{brt(now)} BRT</span>
+          <span className="livepill"><span className={dotClass} />{statusLabel(live, snap?.at ?? 0)}</span>
+        </div>
+      </div>
+      <div
+        className="scale-slot"
+        style={layout === "painel" && painelScale < 1 ? { height: painelH || undefined } : undefined}
+      >
+      <div
+        className="deck"
+        ref={deckBoxRef}
+        style={layout === "painel" ? {
+          width: 1040,
+          maxWidth: 1040,
+          transform: painelScale < 1 ? "scale(" + painelScale + ")" : undefined,
+          transformOrigin: "top left",
+        } : undefined}
+      >
         <div className="card hero">
           <div>
             <div className="balance">{balanceShown == null ? "—" : usd(balanceShown)}</div>
             <div className="hero-meta">
               <span className="chip" style={{ background: todayNet >= 0 ? "#10B981" : "#EF4444" }}>{todayShown == null ? "—" : signedUsd(todayShown)}</span>
-              <span className="mono" style={{ fontSize: 11, color: "#7A8491" }}>hoje · aberto {snap ? signedUsd(unreal) : "—"}</span>
+              <span className="mono" style={{ fontSize: 11, color: "var(--muted)" }}>hoje · aberto {snap ? signedUsd(unreal) : "—"}</span>
             </div>
-            <div className="mono" style={{ fontSize: 10.5, color: "#7A8491", marginTop: 6 }}>
+            <div className="mono" style={{ fontSize: 10.5, color: "var(--muted)", marginTop: 6 }}>
               conta {snap?.acct == null ? "—" : usd(snap.acct)} · {shortAddr(ACCOUNT)}…{ACCOUNT.slice(-4)}
             </div>
           </div>
@@ -351,7 +417,7 @@ export default function App() {
                 {(watch.length ? watch : []).map((c) => (
                   <div key={c.coin} className={"tile" + (held.has(c.coin) ? " held" : "")}>
                     <CoinBadge coin={c.coin} size={22} />
-                    <b style={{ color: held.has(c.coin) ? "#059669" : "#12161C" }}>{c.coin}</b>
+                    <b style={{ color: held.has(c.coin) ? "#059669" : "var(--ink)" }}>{c.coin}</b>
                     <span className="mono" style={{ fontSize: 8.5, color: c.changePct >= 0 ? "#059669" : "#EF4444" }}>{signedPct(c.changePct)}</span>
                     <div className="bar" style={{ background: held.has(c.coin) ? "#10B981" : "#CBD5E1" }} />
                   </div>
@@ -430,15 +496,15 @@ export default function App() {
                   <svg viewBox="0 0 190 150" width="100%" style={{ maxWidth: 205 }}>
                     <defs>
                       <radialGradient id="dial3d" cx="35%" cy="30%" r="70%">
-                        <stop offset="0%" stopColor="#FFFFFF" />
-                        <stop offset="75%" stopColor="#E9EEF4" />
-                        <stop offset="100%" stopColor="#CBD5E1" />
+                        <stop offset="0%" stopColor="var(--dial-0)" />
+                        <stop offset="75%" stopColor="var(--dial-1)" />
+                        <stop offset="100%" stopColor="var(--dial-2)" />
                       </radialGradient>
                     </defs>
                     {whaleLabels.map((w, i) => {
                       const a = ((-90 + i * 45) * Math.PI) / 180;
                       return (
-                        <text key={i} x={95 + Math.cos(a) * 66} y={76 + Math.sin(a) * 60 + 3} textAnchor="middle" fontFamily="ui-monospace, monospace" fontSize="8.5" fontWeight={i === activeWhaleIdx ? 800 : 600} fill={i === activeWhaleIdx ? "#059669" : "#7A8491"}>
+                        <text key={i} x={95 + Math.cos(a) * 66} y={76 + Math.sin(a) * 60 + 3} textAnchor="middle" fontFamily="ui-monospace, monospace" fontSize="8.5" fontWeight={i === activeWhaleIdx ? 800 : 600} fill={i === activeWhaleIdx ? "#059669" : "var(--muted)"}>
                           {w.label}
                         </text>
                       );
@@ -447,14 +513,14 @@ export default function App() {
                       const a = (i * 15 * Math.PI) / 180;
                       return <line key={i} x1={95 + Math.cos(a) * 40} y1={76 + Math.sin(a) * 40} x2={95 + Math.cos(a) * 45} y2={76 + Math.sin(a) * 45} stroke={i % 3 === 0 ? "#94A3B8" : "#CBD5E1"} strokeWidth={i % 3 === 0 ? 1.6 : 1} />;
                     })}
-                    <circle cx="95" cy="76" r="36" fill="url(#dial3d)" stroke="#DDE5EE" strokeWidth="1.5" />
+                    <circle cx="95" cy="76" r="36" fill="url(#dial3d)" stroke="var(--line)" strokeWidth="1.5" />
                     <line x1="95" y1="76" x2={95 + Math.cos((whaleAngle * Math.PI) / 180) * 30} y2={76 + Math.sin((whaleAngle * Math.PI) / 180) * 30} stroke="#10B981" strokeWidth="3.5" strokeLinecap="round" />
-                    <text x="95" y="82" textAnchor="middle" fontSize="18" fontWeight="900" fill="#12161C">{whales.length}</text>
+                    <text x="95" y="82" textAnchor="middle" fontSize="18" fontWeight="900" fill="var(--ink)">{whales.length}</text>
                   </svg>
                 </div>
                 {activeWhale && (
-                  <div className="mono" style={{ fontSize: 10, color: "#7A8491", textAlign: "center" }}>
-                    <b style={{ color: "#12161C" }}>{activeWhale.coin}</b> · {fmtK(activeWhale.ntl)} · {px(activeWhale.px)}
+                  <div className="mono" style={{ fontSize: 10, color: "var(--muted)", textAlign: "center" }}>
+                    <b style={{ color: "var(--ink)" }}>{activeWhale.coin}</b> · {fmtK(activeWhale.ntl)} · {px(activeWhale.px)}
                   </div>
                 )}
               </div>
@@ -469,10 +535,23 @@ export default function App() {
             </div>
 
             <div className="col">
-              <div ref={setPanel("carimbo")} className={focusClass("carimbo")}>
+              <div
+                ref={setPanel("carimbo")}
+                className={focusClass("carimbo") + " clickable"}
+                role="button"
+                tabIndex={0}
+                aria-label="Abrir operações fechadas"
+                onClick={() => setTradesOpen(true)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    setTradesOpen(true);
+                  }
+                }}
+              >
                 <div className="head">
                   <span className="title">Carimbo de saída</span>
-                  <span className="sub">{closed.length} carimbadas</span>
+                  <span className="sub">{closed.length} carimbadas · toque para ver</span>
                 </div>
                 {stamp ? (() => {
                   const net = stamp.pnl - stamp.fee;
@@ -498,7 +577,7 @@ export default function App() {
                           <rect x="5" y="31" width="36" height="6" rx="2" fill="#1E252D" />
                         </svg>
                       </div>
-                      <div className="mono" style={{ fontSize: 9.5, color: "#7A8491", marginTop: 6 }}>{brt(stamp.t, true)} · saída {px(stamp.px)}</div>
+                      <div className="mono" style={{ fontSize: 9.5, color: "var(--muted)", marginTop: 6 }}>{brt(stamp.t, true)} · saída {px(stamp.px)}</div>
                     </div>
                   );
                 })() : <div className="empty">Nenhuma saída desde o início do bot.</div>}
@@ -511,13 +590,13 @@ export default function App() {
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                   <svg viewBox="0 0 96 96" width="84" height="84">
-                    <circle cx="48" cy="48" r="40" fill="none" stroke="#E5ECF3" strokeWidth="6" />
+                    <circle cx="48" cy="48" r="40" fill="none" stroke="var(--track)" strokeWidth="6" />
                     <circle cx="48" cy="48" r="40" fill="none" stroke="#2563EB" strokeWidth="6" strokeLinecap="round" strokeDasharray={(inPlay / 100) * 251 + " 260"} transform="rotate(-90 48 48)" />
-                    <circle cx="48" cy="48" r="30" fill="#F8FAFC" stroke="#D5DEE8" />
+                    <circle cx="48" cy="48" r="30" fill="var(--tile)" stroke="var(--line)" />
                     <line x1="48" y1="48" x2={48 + Math.cos(((-90 + (inPlay / 100) * 300) * Math.PI) / 180) * 22} y2={48 + Math.sin(((-90 + (inPlay / 100) * 300) * Math.PI) / 180) * 22} stroke="#2563EB" strokeWidth="4" strokeLinecap="round" />
                   </svg>
                   <div>
-                    <div className="mono" style={{ fontSize: 10, color: "#7A8491" }}>última entrada</div>
+                    <div className="mono" style={{ fontSize: 10, color: "var(--muted)" }}>última entrada</div>
                     <div style={{ fontSize: 21, fontWeight: 900 }}>{lastOpen ? usd(lastOpen.sz * lastOpen.px) : "—"}</div>
                     {lastOpen && (
                       <div style={{ display: "flex", alignItems: "center", gap: 5, marginTop: 3 }}>
@@ -565,7 +644,7 @@ export default function App() {
               <div className="card">
                 <div className="head">
                   <span className="title">Maiores altas</span>
-                  <span className="sub">maior {best ? <b style={{ color: "#12161C" }}>{best.coin} <span style={{ color: best.upnl >= 0 ? "#059669" : "#EF4444" }}>{signedUsd(best.upnl)}</span></b> : "—"}</span>
+                  <span className="sub">maior {best ? <b style={{ color: "var(--ink)" }}>{best.coin} <span style={{ color: best.upnl >= 0 ? "#059669" : "#EF4444" }}>{signedUsd(best.upnl)}</span></b> : "—"}</span>
                 </div>
                 <LiftRow positions={positions} />
               </div>
@@ -584,7 +663,7 @@ export default function App() {
                       <div style={{ display: "flex", flexDirection: "column-reverse", alignItems: "center", gap: 2 }}>
                         {b.wins.slice(-5).map((c, j) => <CoinBadge key={j} coin={c.coin} size={18} />)}
                       </div>
-                      <span className="mono" style={{ fontSize: 8.5, color: "#7A8491" }}>{b.label}</span>
+                      <span className="mono" style={{ fontSize: 8.5, color: "var(--muted)" }}>{b.label}</span>
                       <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2, minHeight: 48 }}>
                         {b.losses.slice(-3).map((c, j) => <CoinBadge key={j} coin={c.coin} size={16} />)}
                       </div>
@@ -592,9 +671,9 @@ export default function App() {
                   ))}
                 </div>
               </div>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginTop: 10, paddingTop: 8, borderTop: "1px solid #E6ECF2" }}>
-                <div><span style={{ fontSize: 20, fontWeight: 900, color: "#10B981" }}>{signedUsd(totalWon)}</span> <span className="mono" style={{ fontSize: 11, color: "#7A8491" }}>ganho</span></div>
-                <div className="mono" style={{ fontSize: 11, color: "#7A8491" }}>stops/saídas <b style={{ color: "#EF4444", fontSize: 13 }}>{signedUsd(totalLost)}</b></div>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginTop: 10, paddingTop: 8, borderTop: "1px solid var(--line)" }}>
+                <div><span style={{ fontSize: 20, fontWeight: 900, color: "#10B981" }}>{signedUsd(totalWon)}</span> <span className="mono" style={{ fontSize: 11, color: "var(--muted)" }}>ganho</span></div>
+                <div className="mono" style={{ fontSize: 11, color: "var(--muted)" }}>stops/saídas <b style={{ color: "#EF4444", fontSize: 13 }}>{signedUsd(totalLost)}</b></div>
               </div>
             </div>
           </div>
@@ -645,6 +724,8 @@ export default function App() {
           Não é um produto oficial da Hyperliquid. Taxa de acerto desde 30/12/2026 22:38, horário de Brasília.
         </div>
       </div>
+      </div>
+      {tradesOpen && <ClosedTradesSheet trades={closedTrades} onClose={() => setTradesOpen(false)} />}
     </div>
   );
 }
@@ -656,11 +737,11 @@ function PosCard({ p }: { p: Position }) {
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
           <CoinBadge coin={p.coin} size={20} />
           <b style={{ fontSize: 13 }}>{p.coin}</b>
-          {p.legacy && <span className="mono" style={{ fontSize: 10, color: "#7A8491" }}>antiga</span>}
+          {p.legacy && <span className="mono" style={{ fontSize: 10, color: "var(--muted)" }}>antiga</span>}
         </div>
         <span className="mono" style={{ fontWeight: 800, color: p.upnl >= 0 ? "#10B981" : "#EF4444" }}>{signedUsd(p.upnl)}</span>
       </div>
-      <div className="mono" style={{ fontSize: 10.5, color: "#7A8491", marginTop: 4 }}>
+      <div className="mono" style={{ fontSize: 10.5, color: "var(--muted)", marginTop: 4 }}>
         {p.szi} @ {px(p.entry)} · agora {px(p.mid)} · {p.lev}x {p.margin === "cross" ? "cruzada" : "isolada"}
       </div>
       <div className="mono" style={{ fontSize: 10.5, marginTop: 2 }}>

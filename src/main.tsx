@@ -1,7 +1,10 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
+import { applyChrome, readLayout, readTheme } from "./prefs";
 import "./styles.css";
+
+applyChrome(readTheme(), readLayout());
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
