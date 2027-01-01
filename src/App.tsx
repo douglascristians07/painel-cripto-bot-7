@@ -245,8 +245,8 @@ export default function App() {
   const todayNet = fills.filter((f) => f.t >= brtDayStart(now)).reduce((s, f) => s + f.pnl - f.fee, 0);
   const unreal = positions.reduce((s, p) => s + p.upnl, 0);
   const marginUsed = snap?.marginUsed ?? positions.reduce((s, p) => s + p.marginUsed, 0);
-  const acctValue = snap?.acct ?? 0;
-  const inPlay = acctValue > 0 ? (marginUsed / acctValue) * 100 : 0;
+  const walletValue = snap?.spot ?? 0;
+  const inPlay = walletValue > 0 ? (marginUsed / walletValue) * 100 : 0;
   const ringPct = Math.max(0, Math.min(100, inPlay));
   const frozen = todayNet <= -6;
   const equity = useMemo(() => {
@@ -605,7 +605,7 @@ export default function App() {
                       <b style={{ color: unreal >= 0 ? "#10B981" : "#EF4444" }}>{snap ? signedUsd(unreal) : "—"}</b>
                     </div>
                     <div className="mono" style={{ fontSize: 10, color: "var(--muted)", marginTop: 2 }}>
-                      conta {snap?.acct == null ? "—" : usd(snap.acct)}
+                      carteira {snap?.spot == null ? "—" : usd(snap.spot)}
                     </div>
                     {lastOpen && (
                       <div className="mono" style={{ fontSize: 10, color: "var(--muted)", marginTop: 3 }}>
