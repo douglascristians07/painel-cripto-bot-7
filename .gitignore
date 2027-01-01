@@ -1,0 +1,9 @@
+node_modules
+dist
+.cache
+.DS_Store
+*.local
+repos
+screenshots
+test-artifacts
+coverage

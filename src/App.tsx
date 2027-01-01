@@ -1,0 +1,700 @@
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import {
+  ACCOUNT, BOT_START, brt, brtDayStart, coinStyle, fmtK, px, shortAddr, signedPct, signedUsd, usd,
+} from "./format";
+import { LiveFeed, type Closed, type LiveEvent, type Position, type Snapshot } from "./live";
+import { OctopusLayer, type PanelId } from "./Octopus";
+
+function CoinBadge({ coin, size = 24 }: { coin: string; size?: number }) {
+  const [bg, fg, glyph] = coinStyle(coin);
+  return (
+    <span className="coin" style={{ width: size, height: size, background: bg, color: fg, fontSize: Math.round(size * 0.48) }}>
+      {glyph}
+    </span>
+  );
+}
+
+function useCountUp(target: number | null, ms = 750): number | null {
+  const [v, setV] = useState<number | null>(target);
+  const from = useRef<number | null>(target);
+  useEffect(() => {
+    if (target == null) return;
+    if (from.current == null) {
+      from.current = target;
+      setV(target);
+      return;
+    }
+    const start = performance.now();
+    const a = from.current;
+    let raf = 0;
+    const step = (now: number) => {
+      const k = Math.min(1, (now - start) / ms);
+      const e = 1 - Math.pow(1 - k, 3);
+      const next = a + (target - a) * e;
+      setV(next);
+      if (k < 1) raf = requestAnimationFrame(step);
+      else from.current = target;
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [target, ms]);
+  return v;
+}
+
+function Candles({
+  ohlc, entry, stop, alvo, h = 112,
+}: {
+  ohlc: [number, number, number, number][];
+  entry?: number;
+  stop?: number | null;
+  alvo?: number | null;
+  h?: number;
+}) {
+  if (!ohlc.length) return <div className="empty">Sem velas ainda</div>;
+  const w = 260;
+  const vals: number[] = [];
+  for (const c of ohlc) vals.push(c[1], c[2]);
+  if (entry !== undefined) vals.push(entry);
+  if (stop != null) vals.push(stop);
+  if (alvo != null) vals.push(alvo);
+  let mn = Math.min(...vals);
+  let mx = Math.max(...vals);
+  if (mx - mn < 1e-12) { mx += 1; mn -= 1; }
+  const padX = 6;
+  const padY = 8;
+  const y = (v: number) => padY + (1 - (v - mn) / (mx - mn)) * (h - 2 * padY);
+  const step = (w - 2 * padX) / Math.max(1, ohlc.length);
+  const bw = Math.max(2.2, Math.min(6, step * 0.62));
+  const last = ohlc[ohlc.length - 1];
+  return (
+    <svg viewBox={"0 0 " + w + " " + h} width="100%" height={h} preserveAspectRatio="none" style={{ display: "block" }}>
+      {entry !== undefined && <line x1={padX} x2={w - padX} y1={y(entry)} y2={y(entry)} stroke="#CBD5E1" strokeDasharray="3 3" />}
+      {alvo != null && <line x1={padX} x2={w - padX} y1={y(alvo)} y2={y(alvo)} stroke="#10B981" strokeDasharray="4 3" strokeWidth="1.2" opacity="0.75" />}
+      {ohlc.map((c, i) => {
+        const cx = padX + (i + 0.5) * step;
+        const up = c[3] >= c[0];
+        const col = up ? "#10B981" : "#EF4444";
+        const top = y(Math.max(c[0], c[3]));
+        const bot = y(Math.min(c[0], c[3]));
+        return (
+          <g key={i}>
+            <line x1={cx} x2={cx} y1={y(c[1])} y2={y(c[2])} stroke={col} strokeWidth="1.15" />
+            <rect x={cx - bw / 2} y={top} width={bw} height={Math.max(1.6, bot - top)} rx="0.8" fill={col} />
+          </g>
+        );
+      })}
+      {stop != null && (
+        <g>
+          <line x1={padX + (w - 2 * padX) * 0.35} x2={w - padX - 8} y1={y(stop)} y2={y(stop)} stroke="#2563EB" strokeWidth="1.8" strokeLinecap="round" />
+          <rect x={w - padX - 18} y={y(stop) - 4} width="18" height="8" rx="4" fill="#2563EB" />
+        </g>
+      )}
+      <circle cx={padX + (ohlc.length - 0.5) * step} cy={y(last[3])} r="3.4" fill={last[3] >= (entry ?? last[0]) ? "#10B981" : "#EF4444"} stroke="#fff" strokeWidth="1.2" />
+    </svg>
+  );
+}
+
+function HeroChart({ pts }: { pts: number[] }) {
+  if (pts.length < 2) return <div className="empty">Curva começa no primeiro fechamento</div>;
+  const w = 360;
+  const h = 72;
+  let mn = Math.min(...pts);
+  let mx = Math.max(...pts);
+  if (mx - mn < 1e-6) { mx += 1; mn -= 1; }
+  const padX = 10;
+  const padY = 12;
+  const x = (i: number) => padX + (i / (pts.length - 1)) * (w - 2 * padX);
+  const y = (v: number) => padY + (1 - (v - mn) / (mx - mn)) * (h - 2 * padY);
+  const line = pts.map((v, i) => (i ? "L" : "M") + x(i).toFixed(1) + " " + y(v).toFixed(1)).join(" ");
+  const area = line + " L" + x(pts.length - 1).toFixed(1) + " " + (h - 2) + " L" + x(0).toFixed(1) + " " + (h - 2) + " Z";
+  const last = pts[pts.length - 1];
+  const col = last >= pts[0] ? "#10B981" : "#EF4444";
+  const midIdx = Math.floor(pts.length * 0.58);
+  return (
+    <svg viewBox={"0 0 " + w + " " + h} width="100%" height={h} preserveAspectRatio="none" style={{ display: "block" }}>
+      <defs>
+        <linearGradient id="cb7area" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={col} stopOpacity="0.28" />
+          <stop offset="100%" stopColor={col} stopOpacity="0.01" />
+        </linearGradient>
+      </defs>
+      <path d={area} fill="url(#cb7area)" />
+      <path d={line} fill="none" stroke={col} strokeWidth="2.2" strokeLinecap="round" />
+      <circle cx={x(midIdx)} cy={y(pts[midIdx])} r="3" fill="#fff" stroke={col} strokeWidth="1.6" />
+      <text x={x(midIdx)} y={Math.max(12, y(pts[midIdx]) - 9)} fontSize="9.5" fontFamily="ui-monospace, monospace" fontWeight="700" fill="#12161C" textAnchor="middle">
+        {signedUsd(pts[midIdx])}
+      </text>
+      <circle cx={x(pts.length - 1)} cy={y(last)} r="3.6" fill={col} stroke="#fff" strokeWidth="1.5" />
+    </svg>
+  );
+}
+
+const RULES: [string, string][] = [
+  ["1. Moedas paradas", "Procura moedas numa faixa de acumulação de 16 dias."],
+  ["2. Baleias comprando", "Só olha moedas em que grandes compradores, a partir de US$ 25 mil, estão acumulando."],
+  ["3. Entrada no preço médio", "Entra somente no preço médio dessas baleias ou abaixo dele."],
+  ["4. Margem e alavancagem", "Usa a alavancagem máxima de cada moeda, até 40x, em margem cruzada, com cerca de US$ 2 de margem por operação e no máximo 15 posições."],
+  ["5. Stop e alvo na corretora", "O stop e o alvo ficam registrados na própria Hyperliquid."],
+  ["6. Saídas", "Sai se uma baleia cortar metade da posição, se a faixa romper para baixo, ou depois de 7 dias."],
+  ["7. Freio do dia", "Se o prejuízo do dia chegar a US$ 6, as novas entradas congelam."],
+  ["8. Somente leitura", "Este painel só acompanha a conta. Não envia ordens, não saca e não pede chave."],
+];
+
+function statusLabel(s: Snapshot["status"], at: number): string {
+  if (s === "ao vivo") return "AO VIVO · " + (at ? brt(at) : "—");
+  if (s === "consulta") return "CONSULTA · " + (at ? brt(at) : "—");
+  if (s === "atrasado") return "ATRASADO · " + (at ? brt(at) : "—");
+  if (s === "sem sinal") return "SEM SINAL";
+  return "CONECTANDO";
+}
+
+export default function App() {
+  const [snap, setSnap] = useState<Snapshot | null>(null);
+  const [now, setNow] = useState(Date.now());
+  const [wide, setWide] = useState(() => window.innerWidth >= 780);
+  const [focus, setFocus] = useState<PanelId>("stop");
+  const [stampIdx, setStampIdx] = useState(0);
+  const [stopIdx, setStopIdx] = useState(0);
+  const [fastOffset, setFastOffset] = useState(0);
+  const [floats, setFloats] = useState<{ id: number; text: string; good: boolean; dx: number }[]>([]);
+  const [slamKey, setSlamKey] = useState(0);
+
+  const deckRef = useRef<HTMLDivElement | null>(null);
+  const arenaRef = useRef<HTMLDivElement | null>(null);
+  const panelRefs = useRef<Partial<Record<PanelId, HTMLDivElement | null>>>({});
+  const closedRef = useRef<Closed[]>([]);
+
+  useEffect(() => {
+    const feed = new LiveFeed();
+    const off = feed.subscribe(setSnap);
+    const offEv = feed.onEvent((ev: LiveEvent) => {
+      if (ev.kind === "open") {
+        setFocus("oport");
+        const id = Date.now();
+        setFloats((f) => [...f.slice(-2), { id, text: "abriu " + ev.coin, good: true, dx: -36 }]);
+        window.setTimeout(() => setFloats((f) => f.filter((x) => x.id !== id)), 2600);
+      } else {
+        setFocus("carimbo");
+        setStampIdx(0);
+        setSlamKey((k) => k + 1);
+        const id = Date.now();
+        setFloats((f) => [...f.slice(-2), { id, text: signedUsd(ev.net), good: ev.net >= 0, dx: 28 }]);
+        window.setTimeout(() => setFloats((f) => f.filter((x) => x.id !== id)), 2600);
+      }
+    });
+    feed.start();
+    return () => { off(); offEv(); feed.stop(); };
+  }, []);
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    const onResize = () => setWide(window.innerWidth >= 780);
+    window.addEventListener("resize", onResize);
+    return () => { window.clearInterval(id); window.removeEventListener("resize", onResize); };
+  }, []);
+
+  const positions = snap?.positions ?? [];
+  const fills = snap?.fills ?? [];
+  const closed = useMemo(() => (snap?.closed ?? []).filter((c) => c.t >= BOT_START), [snap]);
+  closedRef.current = [...closed].reverse();
+  const wins = closed.filter((c) => c.pnl - c.fee > 0).length;
+  const winRate = closed.length ? Math.round((wins / closed.length) * 100) : 0;
+  const totalWon = closed.filter((c) => c.pnl - c.fee > 0).reduce((s, c) => s + c.pnl - c.fee, 0);
+  const totalLost = closed.filter((c) => c.pnl - c.fee <= 0).reduce((s, c) => s + c.pnl - c.fee, 0);
+  const todayNet = fills.filter((f) => f.t >= brtDayStart(now)).reduce((s, f) => s + f.pnl - f.fee, 0);
+  const unreal = positions.reduce((s, p) => s + p.upnl, 0);
+  const marginUsed = positions.reduce((s, p) => s + p.marginUsed, 0);
+  const spot = snap?.spot ?? 0;
+  const inPlay = spot > 0 ? Math.min(100, (marginUsed / spot) * 100) : 0;
+  const frozen = todayNet <= -6;
+  const equity = useMemo(() => {
+    let acc = 0;
+    const pts = [0];
+    for (const c of closed) { acc += c.pnl - c.fee; pts.push(acc); }
+    return pts;
+  }, [closed]);
+
+  const recentClosed = useMemo(() => [...closed].reverse(), [closed]);
+  const stamp = recentClosed.length ? recentClosed[stampIdx % recentClosed.length] : null;
+  const sortedPos = useMemo(() => [...positions].sort((a, b) => b.upnl - a.upnl), [positions]);
+  const best = sortedPos[0];
+  const stopPos = positions.length ? positions[stopIdx % positions.length] : undefined;
+  const lastOpen = [...fills].filter((f) => f.dir.includes("Open")).sort((a, b) => b.t - a.t)[0];
+  const whales = snap?.whales ?? [];
+  const activeWhale = whales.length ? whales[stopIdx % whales.length] : null;
+  const watch = snap?.watch ?? [];
+  const held = new Set(positions.map((p) => p.coin));
+
+  const balanceShown = useCountUp(snap?.spot ?? null);
+  const todayShown = useCountUp(snap ? todayNet : null);
+
+  useEffect(() => {
+    const panels: PanelId[] = ["stop", "carimbo", "aposta", "pilhas", "graficos", "baleias", "filtros", "oport"];
+    let i = 0;
+    const id = window.setInterval(() => {
+      i += 1;
+      const p = panels[i % panels.length];
+      setFocus(p);
+      setFastOffset((o) => o + 1);
+      if (p === "stop") setStopIdx((k) => k + 1);
+      if (p === "carimbo" && closedRef.current.length) {
+        setStampIdx((k) => (k + 1) % closedRef.current.length);
+        setSlamKey((k) => k + 1);
+      }
+    }, 3400);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const setPanel = (id: PanelId) => (el: HTMLDivElement | null) => { panelRefs.current[id] = el; };
+  const focusClass = (id: PanelId) => "card" + (focus === id ? " focus" : "");
+
+  const range = stopPos ? snap?.ranges[stopPos.coin] : undefined;
+  const whaleOnCoin = stopPos ? whales.some((w) => w.coin === stopPos.coin) : false;
+  const whaleAvg = stopPos
+    ? (() => {
+        const prints = whales.filter((w) => w.coin === stopPos.coin);
+        if (!prints.length) return null;
+        const ntl = prints.reduce((s, w) => s + w.ntl, 0);
+        const sz = prints.reduce((s, w) => s + w.sz, 0);
+        return sz ? ntl / sz : null;
+      })()
+    : null;
+  const filters = [
+    { code: "FAIXA", ok: Boolean(range?.inside) },
+    { code: "VOL", ok: Boolean(stopPos && watch.some((w) => w.coin === stopPos.coin)) },
+    { code: "BALEIAS", ok: whaleOnCoin },
+    { code: "MÉDIO", ok: Boolean(stopPos && whaleAvg !== null && stopPos.mid <= whaleAvg) },
+    { code: "CROSS", ok: Boolean(stopPos && stopPos.margin === "cross") },
+    { code: "LIMITE", ok: !frozen && positions.length <= 15 },
+  ];
+  const filtersOk = filters.every((f) => f.ok);
+
+  const fastCoins = positions.length ? [0, 1, 2].map((i) => positions[(fastOffset + i) % positions.length]) : [];
+  const whaleLabels = [
+    ...whales.slice(0, 8).map((w) => ({ label: shortAddr(w.buyer), coin: w.coin })),
+    ...watch.slice(0, Math.max(0, 8 - Math.min(8, whales.length))).map((w) => ({ label: w.coin, coin: w.coin })),
+  ].slice(0, 8);
+  const activeWhaleIdx = Math.max(0, whaleLabels.findIndex((w) => activeWhale && w.coin === activeWhale.coin));
+  const whaleAngle = -90 + activeWhaleIdx * 45;
+  const stopPct = stopPos && stopPos.entry ? ((stopPos.mid - stopPos.entry) / stopPos.entry) * 100 * (stopPos.szi < 0 ? -1 : 1) : 0;
+  const stopDistPct = stopPos && stopPos.stop !== null && stopPos.entry ? ((stopPos.stop - stopPos.entry) / stopPos.entry) * 100 : null;
+  const filledBars = Math.round((inPlay / 100) * 10);
+
+  const stackBuckets = useMemo(() => {
+    const map = new Map<string, { label: string; wins: Closed[]; losses: Closed[] }>();
+    for (const c of closed) {
+      const label = brt(c.t).slice(0, 2) + "h";
+      const day = brt(c.t, true).slice(0, 5);
+      const key = day + " " + label;
+      const cur = map.get(key) || { label, wins: [], losses: [] };
+      if (c.pnl - c.fee >= 0) cur.wins.push(c); else cur.losses.push(c);
+      map.set(key, cur);
+    }
+    return Array.from(map.values()).slice(-8);
+  }, [closed]);
+
+  const live = snap?.status ?? "conectando";
+  const dotClass = "dot" + (live === "ao vivo" || live === "consulta" ? " on" : live === "atrasado" || live === "sem sinal" ? " bad" : "");
+
+  return (
+    <div className="page">
+      <div className="deck">
+        <div className="topbar">
+          <div className="brand">
+            <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="11" fill="#12161C" />
+              <g transform="rotate(-26 12 12)">
+                <rect x="7.5" y="7.5" width="3.2" height="9" rx="1.6" fill="#FFFFFF" />
+                <rect x="13.3" y="7.5" width="3.2" height="9" rx="1.6" fill="#FFFFFF" />
+              </g>
+            </svg>
+            <strong>CRIPTO BOT 7</strong>
+            <span>painel polvo · dinheiro real</span>
+          </div>
+          <div className="livebox">
+            <span className="mono" style={{ fontSize: 11.5, color: "#7A8491" }}>{brt(now)} BRT</span>
+            <span className="livepill"><span className={dotClass} />{statusLabel(live, snap?.at ?? 0)}</span>
+          </div>
+        </div>
+
+        <div className="card hero">
+          <div>
+            <div className="balance">{balanceShown == null ? "—" : usd(balanceShown)}</div>
+            <div className="hero-meta">
+              <span className="chip" style={{ background: todayNet >= 0 ? "#10B981" : "#EF4444" }}>{todayShown == null ? "—" : signedUsd(todayShown)}</span>
+              <span className="mono" style={{ fontSize: 11, color: "#7A8491" }}>hoje · aberto {snap ? signedUsd(unreal) : "—"}</span>
+            </div>
+            <div className="mono" style={{ fontSize: 10.5, color: "#7A8491", marginTop: 6 }}>
+              conta {snap?.acct == null ? "—" : usd(snap.acct)} · {shortAddr(ACCOUNT)}…{ACCOUNT.slice(-4)}
+            </div>
+          </div>
+          <HeroChart pts={equity} />
+          <div className="stats">
+            <div><span>acertos</span><b>{wins}<span style={{ color: "#A1AAB6", fontWeight: 600 }}>/{closed.length}</span></b></div>
+            <div><span>taxa</span><b>{closed.length ? winRate + "%" : "—"}</b></div>
+            <div><span>abertas</span><b>{positions.length}<span style={{ color: "#A1AAB6", fontWeight: 600 }}>/15</span></b></div>
+          </div>
+        </div>
+
+        {snap?.error && !snap.at && <div className="card" style={{ marginTop: 10 }}>Sem conexão com a Hyperliquid: {snap.error}</div>}
+
+        <div ref={deckRef} style={{ position: "relative" }}>
+          <OctopusLayer deckRef={deckRef} arenaRef={arenaRef} panelRefs={panelRefs} positions={positions} focus={focus} wide={wide} />
+
+          <div className="row1">
+            <div ref={setPanel("oport")} className={focusClass("oport")}>
+              <div className="head">
+                <span className="title">Novas oportunidades</span>
+                <span className="sub">{watch.length} no radar · <b style={{ color: "#059669" }}>{positions.length} abertas</b></span>
+              </div>
+              <div className="tiles">
+                {(watch.length ? watch : []).map((c) => (
+                  <div key={c.coin} className={"tile" + (held.has(c.coin) ? " held" : "")}>
+                    <CoinBadge coin={c.coin} size={22} />
+                    <b style={{ color: held.has(c.coin) ? "#059669" : "#12161C" }}>{c.coin}</b>
+                    <span className="mono" style={{ fontSize: 8.5, color: c.changePct >= 0 ? "#059669" : "#EF4444" }}>{signedPct(c.changePct)}</span>
+                    <div className="bar" style={{ background: held.has(c.coin) ? "#10B981" : "#CBD5E1" }} />
+                  </div>
+                ))}
+              </div>
+              {!watch.length && <div className="empty">Lendo o mercado…</div>}
+            </div>
+
+            <div ref={setPanel("stop")} className={focusClass("stop")}>
+              <div className="head">
+                <span className="title">Braço move o stop</span>
+                <span className="sub">{stopPos ? (stopPos.legacy ? "isolada · aberta" : "cruzada · aberta") : "sem posição"}</span>
+              </div>
+              {stopPos ? (
+                <div className="stopgrid">
+                  <div style={{ position: "relative" }}>
+                    <Candles ohlc={snap?.candles[stopPos.coin] ?? []} entry={stopPos.entry} stop={stopPos.stop} alvo={stopPos.alvo} h={116} />
+                    <span className="mono" style={{
+                      position: "absolute", right: 2, top: 2, background: stopPct >= 0 ? "#10B981" : "#EF4444", color: "#fff",
+                      fontSize: 10, fontWeight: 800, padding: "2px 6px", borderRadius: 6,
+                    }}>{signedPct(stopPct)}</span>
+                  </div>
+                  <div>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                      <CoinBadge coin={stopPos.coin} size={22} />
+                      <b style={{ fontSize: 14 }}>{stopPos.coin}</b>
+                    </div>
+                    <div style={{ fontSize: 22, fontWeight: 900, marginTop: 4, color: stopPos.upnl >= 0 ? "#10B981" : "#EF4444" }}>{signedUsd(stopPos.upnl)}</div>
+                    <div className="kv">
+                      <div><span>entrada</span><b>{px(stopPos.entry)}</b></div>
+                      <div><span>agora</span><b>{px(stopPos.mid)}</b></div>
+                      <div><span>stop</span><b style={{ color: "#2563EB" }}>{stopDistPct !== null ? signedPct(stopDistPct) : px(stopPos.stop)}</b></div>
+                      <div><span>alvo</span><b style={{ color: "#059669" }}>{px(stopPos.alvo)}</b></div>
+                    </div>
+                  </div>
+                </div>
+              ) : <div className="empty">Nenhuma posição aberta agora.</div>}
+            </div>
+          </div>
+
+          <div className="mid">
+            <div className="col">
+              <div ref={setPanel("filtros")} className={focusClass("filtros")}>
+                <div className="head">
+                  <span className="title">Seis chaves</span>
+                  <span className="sub">{filters.filter((f) => !f.ok).length} desligadas</span>
+                </div>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+                  <div>
+                    <div style={{ fontWeight: 800, fontSize: 13 }}>{stopPos ? stopPos.coin : "—"}</div>
+                    <span className="mono" style={{
+                      display: "inline-block", marginTop: 3, background: filtersOk ? "#10B981" : "#EF4444", color: "#fff",
+                      fontSize: 9.5, fontWeight: 800, padding: "2px 7px", borderRadius: 6,
+                    }}>{filtersOk ? "REGRAS OK" : "ATENÇÃO"}</span>
+                  </div>
+                  {stopPos && <CoinBadge coin={stopPos.coin} size={28} />}
+                </div>
+                <div className="switches">
+                  {filters.map((f) => (
+                    <div key={f.code} className="sw">
+                      <div className={"track" + (f.ok ? " on" : "")}><div className="knob" /></div>
+                      <small>{f.code}</small>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div ref={setPanel("baleias")} className={focusClass("baleias")}>
+                <div className="head">
+                  <span className="title">Dial das baleias</span>
+                  <span className="sub" style={{ color: "#059669", fontWeight: 700 }}>
+                    {activeWhale ? shortAddr(activeWhale.buyer) + " comprou" : "aguardando ≥ $25 mil"}
+                  </span>
+                </div>
+                <div style={{ display: "flex", justifyContent: "center" }}>
+                  <svg viewBox="0 0 190 150" width="100%" style={{ maxWidth: 205 }}>
+                    <defs>
+                      <radialGradient id="dial3d" cx="35%" cy="30%" r="70%">
+                        <stop offset="0%" stopColor="#FFFFFF" />
+                        <stop offset="75%" stopColor="#E9EEF4" />
+                        <stop offset="100%" stopColor="#CBD5E1" />
+                      </radialGradient>
+                    </defs>
+                    {whaleLabels.map((w, i) => {
+                      const a = ((-90 + i * 45) * Math.PI) / 180;
+                      return (
+                        <text key={i} x={95 + Math.cos(a) * 66} y={76 + Math.sin(a) * 60 + 3} textAnchor="middle" fontFamily="ui-monospace, monospace" fontSize="8.5" fontWeight={i === activeWhaleIdx ? 800 : 600} fill={i === activeWhaleIdx ? "#059669" : "#7A8491"}>
+                          {w.label}
+                        </text>
+                      );
+                    })}
+                    {Array.from({ length: 24 }).map((_, i) => {
+                      const a = (i * 15 * Math.PI) / 180;
+                      return <line key={i} x1={95 + Math.cos(a) * 40} y1={76 + Math.sin(a) * 40} x2={95 + Math.cos(a) * 45} y2={76 + Math.sin(a) * 45} stroke={i % 3 === 0 ? "#94A3B8" : "#CBD5E1"} strokeWidth={i % 3 === 0 ? 1.6 : 1} />;
+                    })}
+                    <circle cx="95" cy="76" r="36" fill="url(#dial3d)" stroke="#DDE5EE" strokeWidth="1.5" />
+                    <line x1="95" y1="76" x2={95 + Math.cos((whaleAngle * Math.PI) / 180) * 30} y2={76 + Math.sin((whaleAngle * Math.PI) / 180) * 30} stroke="#10B981" strokeWidth="3.5" strokeLinecap="round" />
+                    <text x="95" y="82" textAnchor="middle" fontSize="18" fontWeight="900" fill="#12161C">{whales.length}</text>
+                  </svg>
+                </div>
+                {activeWhale && (
+                  <div className="mono" style={{ fontSize: 10, color: "#7A8491", textAlign: "center" }}>
+                    <b style={{ color: "#12161C" }}>{activeWhale.coin}</b> · {fmtK(activeWhale.ntl)} · {px(activeWhale.px)}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div ref={arenaRef} className="arena">
+              {floats.map((f) => (
+                <div key={f.id} className="float-pnl" style={{ left: "calc(50% + " + f.dx + "px)", top: "24%", background: f.good ? "#10B981" : "#EF4444" }}>
+                  {f.text}
+                </div>
+              ))}
+            </div>
+
+            <div className="col">
+              <div ref={setPanel("carimbo")} className={focusClass("carimbo")}>
+                <div className="head">
+                  <span className="title">Carimbo de saída</span>
+                  <span className="sub">{closed.length} carimbadas</span>
+                </div>
+                {stamp ? (() => {
+                  const net = stamp.pnl - stamp.fee;
+                  const good = net >= 0;
+                  const word = stamp.reason === "alvo" ? "ALVO" : stamp.reason === "stop" ? "STOP" : good ? "LUCRO" : "PERDA";
+                  return (
+                    <div className="stamp-ticket">
+                      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                        <CoinBadge coin={stamp.coin} size={18} />
+                        <b style={{ fontSize: 12 }}>{stamp.coin}</b>
+                      </div>
+                      <div style={{ fontSize: 22, fontWeight: 900, color: good ? "#10B981" : "#EF4444", marginTop: 4 }}>{signedUsd(net)}</div>
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 8 }}>
+                        <div key={slamKey + "-" + stamp.t} className="stamp-word" style={{
+                          border: "2.5px solid " + (good ? "#10B981" : "#EF4444"),
+                          color: good ? "#10B981" : "#EF4444",
+                          background: good ? "rgba(16,185,129,0.08)" : "rgba(239,68,68,0.08)",
+                        }}>{word}</div>
+                        <svg width="46" height="44" viewBox="0 0 46 44" aria-hidden="true">
+                          <ellipse cx="23" cy="8" rx="7" ry="6" fill="#C68A4B" />
+                          <path d="M18 11 L28 11 L26 24 L20 24 Z" fill="#A96E35" />
+                          <rect x="8" y="24" width="30" height="7" rx="3" fill="#D49B5A" />
+                          <rect x="5" y="31" width="36" height="6" rx="2" fill="#1E252D" />
+                        </svg>
+                      </div>
+                      <div className="mono" style={{ fontSize: 9.5, color: "#7A8491", marginTop: 6 }}>{brt(stamp.t, true)} · saída {px(stamp.px)}</div>
+                    </div>
+                  );
+                })() : <div className="empty">Nenhuma saída desde o início do bot.</div>}
+              </div>
+
+              <div ref={setPanel("aposta")} className={focusClass("aposta")}>
+                <div className="head">
+                  <span className="title">Tamanho da aposta</span>
+                  <span className="sub">{Math.round(inPlay)}% em jogo</span>
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  <svg viewBox="0 0 96 96" width="84" height="84">
+                    <circle cx="48" cy="48" r="40" fill="none" stroke="#E5ECF3" strokeWidth="6" />
+                    <circle cx="48" cy="48" r="40" fill="none" stroke="#2563EB" strokeWidth="6" strokeLinecap="round" strokeDasharray={(inPlay / 100) * 251 + " 260"} transform="rotate(-90 48 48)" />
+                    <circle cx="48" cy="48" r="30" fill="#F8FAFC" stroke="#D5DEE8" />
+                    <line x1="48" y1="48" x2={48 + Math.cos(((-90 + (inPlay / 100) * 300) * Math.PI) / 180) * 22} y2={48 + Math.sin(((-90 + (inPlay / 100) * 300) * Math.PI) / 180) * 22} stroke="#2563EB" strokeWidth="4" strokeLinecap="round" />
+                  </svg>
+                  <div>
+                    <div className="mono" style={{ fontSize: 10, color: "#7A8491" }}>última entrada</div>
+                    <div style={{ fontSize: 21, fontWeight: 900 }}>{lastOpen ? usd(lastOpen.sz * lastOpen.px) : "—"}</div>
+                    {lastOpen && (
+                      <div style={{ display: "flex", alignItems: "center", gap: 5, marginTop: 3 }}>
+                        <CoinBadge coin={lastOpen.coin} size={16} />
+                        <span className="mono" style={{ fontSize: 11, fontWeight: 700 }}>{lastOpen.coin}</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(10, 1fr)", gap: 4, marginTop: 10 }}>
+                  {Array.from({ length: 10 }).map((_, i) => (
+                    <div key={i} style={{ height: 16, borderRadius: 3, background: i < filledBars ? (i === filledBars - 1 ? "#2563EB" : "#93B4E8") : "#E2E8F0" }} />
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="bot">
+            <div className="col">
+              <div ref={setPanel("graficos")} className={focusClass("graficos")}>
+                <div className="head">
+                  <span className="title">Gráficos rápidos</span>
+                  <span className="sub">velas 15m · {positions.length} abertas</span>
+                </div>
+                <div className="charts">
+                  {fastCoins.map((p, idx) => {
+                    const ch = p.entry ? ((p.mid - p.entry) / p.entry) * 100 * (p.szi < 0 ? -1 : 1) : 0;
+                    return (
+                      <div key={p.coin + "-" + idx} className="chartlet">
+                        <Candles ohlc={(snap?.candles[p.coin] ?? []).slice(-22)} entry={p.entry} h={86} />
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 6, gap: 4 }}>
+                          <span style={{ display: "flex", alignItems: "center", gap: 4, minWidth: 0 }}>
+                            <CoinBadge coin={p.coin} size={18} />
+                            <b style={{ fontSize: 11 }}>{p.coin}</b>
+                          </span>
+                          <span className="mono" style={{ fontWeight: 800, fontSize: 11.5, color: ch >= 0 ? "#10B981" : "#EF4444" }}>{signedPct(ch)}</span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="card">
+                <div className="head">
+                  <span className="title">Maiores altas</span>
+                  <span className="sub">maior {best ? <b style={{ color: "#12161C" }}>{best.coin} <span style={{ color: best.upnl >= 0 ? "#059669" : "#EF4444" }}>{signedUsd(best.upnl)}</span></b> : "—"}</span>
+                </div>
+                <LiftRow positions={positions} />
+              </div>
+            </div>
+
+            <div ref={setPanel("pilhas")} className={focusClass("pilhas")} style={{ display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
+              <div className="head">
+                <span className="title">Pilhas de moedas</span>
+                <span className="sub">{closed.length} operações</span>
+              </div>
+              <div style={{ position: "relative" }}>
+                <div className="watermark">{closed.length}</div>
+                <div className="stacks" style={{ gridTemplateColumns: "repeat(" + Math.max(1, stackBuckets.length) + ", minmax(0, 1fr))" }}>
+                  {stackBuckets.map((b, idx) => (
+                    <div key={idx} className={"bucket" + (idx === stackBuckets.length - 1 ? " now" : "")}>
+                      <div style={{ display: "flex", flexDirection: "column-reverse", alignItems: "center", gap: 2 }}>
+                        {b.wins.slice(-5).map((c, j) => <CoinBadge key={j} coin={c.coin} size={18} />)}
+                      </div>
+                      <span className="mono" style={{ fontSize: 8.5, color: "#7A8491" }}>{b.label}</span>
+                      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2, minHeight: 48 }}>
+                        {b.losses.slice(-3).map((c, j) => <CoinBadge key={j} coin={c.coin} size={16} />)}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginTop: 10, paddingTop: 8, borderTop: "1px solid #E6ECF2" }}>
+                <div><span style={{ fontSize: 20, fontWeight: 900, color: "#10B981" }}>{signedUsd(totalWon)}</span> <span className="mono" style={{ fontSize: 11, color: "#7A8491" }}>ganho</span></div>
+                <div className="mono" style={{ fontSize: 11, color: "#7A8491" }}>stops/saídas <b style={{ color: "#EF4444", fontSize: 13 }}>{signedUsd(totalLost)}</b></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="card" style={{ marginTop: 12 }}>
+          <div className="head">
+            <span className="title">Posições abertas na Hyperliquid</span>
+            <span className="sub">{positions.length} abertas · aberto {signedUsd(unreal)}</span>
+          </div>
+          <div className="pos-cards">
+            {positions.map((p) => <PosCard key={p.coin} p={p} />)}
+            {!positions.length && <div className="empty">Nenhuma posição aberta.</div>}
+          </div>
+          <div className="desk-table">
+            <table>
+              <thead>
+                <tr><th>Moeda</th><th>Qtd</th><th>Entrada</th><th>Agora</th><th>Stop</th><th>Alvo</th><th>Aberto</th><th>Margem</th></tr>
+              </thead>
+              <tbody>
+                {positions.map((p) => (
+                  <tr key={p.coin}>
+                    <td style={{ fontWeight: 700 }}><span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><CoinBadge coin={p.coin} size={18} />{p.coin}{p.legacy ? " · antiga" : ""}</span></td>
+                    <td>{p.szi}</td><td>{px(p.entry)}</td><td>{px(p.mid)}</td>
+                    <td style={{ color: "#EF4444" }}>{px(p.stop)}</td>
+                    <td style={{ color: "#059669" }}>{px(p.alvo)}</td>
+                    <td style={{ color: p.upnl >= 0 ? "#10B981" : "#EF4444", fontWeight: 800 }}>{signedUsd(p.upnl)}</td>
+                    <td>{p.lev}x {p.margin === "cross" ? "cruz." : "isol."}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div className="card" style={{ marginTop: 12 }}>
+          <div style={{ fontWeight: 800, fontSize: 16, marginBottom: 8 }}>Como funciona o CRIPTO BOT 7</div>
+          <div className="rules">
+            {RULES.map(([t, d]) => (
+              <div key={t} className="rule"><b>{t}</b><p>{d}</p></div>
+            ))}
+          </div>
+        </div>
+
+        <div className="foot">
+          Painel pessoal de acompanhamento do CRIPTO BOT 7, somente leitura. Os números vêm da conta pública na Hyperliquid e se atualizam sozinhos.
+          Última leitura {snap?.at ? brt(snap.at) + " (Brasília)" : "ainda não chegou"}.
+          Não é um produto oficial da Hyperliquid. Taxa de acerto desde 30/12/2026 22:38, horário de Brasília.
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function PosCard({ p }: { p: Position }) {
+  return (
+    <div className="pos-card">
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <CoinBadge coin={p.coin} size={20} />
+          <b style={{ fontSize: 13 }}>{p.coin}</b>
+          {p.legacy && <span className="mono" style={{ fontSize: 10, color: "#7A8491" }}>antiga</span>}
+        </div>
+        <span className="mono" style={{ fontWeight: 800, color: p.upnl >= 0 ? "#10B981" : "#EF4444" }}>{signedUsd(p.upnl)}</span>
+      </div>
+      <div className="mono" style={{ fontSize: 10.5, color: "#7A8491", marginTop: 4 }}>
+        {p.szi} @ {px(p.entry)} · agora {px(p.mid)} · {p.lev}x {p.margin === "cross" ? "cruzada" : "isolada"}
+      </div>
+      <div className="mono" style={{ fontSize: 10.5, marginTop: 2 }}>
+        <span style={{ color: "#EF4444" }}>stop {px(p.stop)}</span> · <span style={{ color: "#059669" }}>alvo {px(p.alvo)}</span>
+      </div>
+    </div>
+  );
+}
+
+function LiftRow({ positions }: { positions: Position[] }) {
+  const mx = Math.max(0.08, ...positions.map((p) => Math.abs(p.upnl)), 0.08);
+  const style: CSSProperties = { gridTemplateColumns: "repeat(" + Math.max(1, positions.length) + ", minmax(0, 1fr))" };
+  if (!positions.length) return <div className="empty">Sem posições para comparar.</div>;
+  return (
+    <div className="lifts" style={style}>
+      {positions.map((p) => {
+        const good = p.upnl >= 0;
+        const bh = Math.max(10, Math.round((Math.abs(p.upnl) / mx) * 58));
+        return (
+          <div key={p.coin} style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
+            <div className="lift">
+              <span className="mono" style={{ fontSize: 9.5, fontWeight: 700, color: good ? "#059669" : "#EF4444" }}>{signedUsd(p.upnl)}</span>
+              <div style={{
+                width: "70%", height: good ? bh : 14, borderRadius: "10px 10px 4px 4px",
+                background: good ? "linear-gradient(180deg, rgba(16,185,129,0.85), rgba(16,185,129,0.18))" : "linear-gradient(180deg, rgba(239,68,68,0.22), rgba(239,68,68,0.75))",
+                display: "flex", justifyContent: "center", paddingTop: 2,
+              }}>
+                <CoinBadge coin={p.coin} size={20} />
+              </div>
+            </div>
+            <span className="mono" style={{ fontSize: 9, fontWeight: 700, marginTop: 4 }}>{p.coin}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
