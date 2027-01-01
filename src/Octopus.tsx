@@ -24,6 +24,49 @@ const TARGETS: ArmTarget[] = [
   { pid: "filtros", anchor: [0.82, 0.52], mobAngle: -2.92, mobReach: [162, 85], coinIdx: 1, side: -1 },
 ];
 
+type LayoutBox = { left: number; top: number; width: number; height: number };
+
+function layoutBox(el: HTMLElement, root: HTMLElement): LayoutBox {
+  const rr = root.getBoundingClientRect();
+  const er = el.getBoundingClientRect();
+  const sx = rr.width / (root.offsetWidth || rr.width || 1);
+  const sy = rr.height / (root.offsetHeight || rr.height || 1);
+  return {
+    left: (er.left - rr.left) / (sx || 1),
+    top: (er.top - rr.top) / (sy || 1),
+    width: er.width / (sx || 1),
+    height: er.height / (sy || 1),
+  };
+}
+
+function edgeTarget(cx: number, cy: number, box: LayoutBox, anchor: [number, number]): [number, number] {
+  const ix = box.left + box.width * anchor[0];
+  const iy = box.top + box.height * anchor[1];
+  const dx = ix - cx;
+  const dy = iy - cy;
+  const len = Math.hypot(dx, dy) || 1;
+  const ux = dx / len;
+  const uy = dy / len;
+  let hit = len;
+  const slabs: [number, number, number, number][] = [
+    [box.left, box.top, box.left, box.top + box.height],
+    [box.left + box.width, box.top, box.left + box.width, box.top + box.height],
+    [box.left, box.top, box.left + box.width, box.top],
+    [box.left, box.top + box.height, box.left + box.width, box.top + box.height],
+  ];
+  for (const [x1, y1, x2, y2] of slabs) {
+    const ex = x2 - x1;
+    const ey = y2 - y1;
+    const den = ux * ey - uy * ex;
+    if (Math.abs(den) < 1e-6) continue;
+    const t = ((x1 - cx) * ey - (y1 - cy) * ex) / den;
+    const u = ((x1 - cx) * uy - (y1 - cy) * ux) / den;
+    if (t > 8 && t < hit && u >= -0.02 && u <= 1.02) hit = t;
+  }
+  const reach = Math.max(12, hit - 6);
+  return [cx + ux * reach, cy + uy * reach];
+}
+
 function buildTentacle(
   sx: number, sy: number, c1x: number, c1y: number, c2x: number, c2y: number, tx: number, ty: number,
   wStart: number, wEnd: number, steps = 18,
@@ -88,14 +131,17 @@ export function OctopusLayer({
       const deck = deckRef.current;
       const arena = arenaRef.current;
       if (!svg || !deck || !arena) return;
-      const dr = deck.getBoundingClientRect();
-      const ar = arena.getBoundingClientRect();
+      const layoutW = deck.offsetWidth;
+      const layoutH = deck.offsetHeight;
+      const ar = layoutBox(arena, deck);
       const wideNow = wideRef.current;
-      const cx = ar.left + ar.width / 2 - dr.left;
-      const cy = ar.top + ar.height / 2 - dr.top;
-      svg.setAttribute("width", String(dr.width));
-      svg.setAttribute("height", String(dr.height));
-      svg.setAttribute("viewBox", "0 0 " + dr.width + " " + dr.height);
+      const cx = ar.left + ar.width / 2;
+      const cy = ar.top + ar.height / 2;
+      const span = Math.max(180, Math.min(ar.width, ar.height));
+      const bodyR = wideNow ? Math.max(62, span * 0.24) : 44;
+      svg.setAttribute("width", String(layoutW));
+      svg.setAttribute("height", String(layoutH));
+      svg.setAttribute("viewBox", "0 0 " + layoutW + " " + layoutH);
 
       const arms = TARGETS.map((tg, k) => {
         const el = panelRefs.current[tg.pid];
@@ -104,26 +150,22 @@ export function OctopusLayer({
         const sway2 = Math.cos(t / 1450 + k * 1.2) * 7;
         let tx = cx + Math.cos(tg.mobAngle) * tg.mobReach[0] + sway;
         let ty = cy + Math.sin(tg.mobAngle) * tg.mobReach[1] + sway2;
-        if (wideNow && el) {
-          const pr = el.getBoundingClientRect();
-          const pxT = pr.left - dr.left + pr.width * tg.anchor[0];
-          const pyT = pr.top - dr.top + pr.height * tg.anchor[1];
-          const dx = pxT - cx;
-          const dy = pyT - cy;
-          const dist = Math.hypot(dx, dy) || 1;
-          const reach = Math.min(dist, 460);
-          tx = cx + (dx / dist) * reach + sway * 0.3;
-          ty = cy + (dy / dist) * reach + sway * 0.3;
-        } else if (el) {
-          const pr = el.getBoundingClientRect();
-          const pxT = pr.left - dr.left + pr.width * 0.5;
-          const pyT = pr.top - dr.top + pr.height * 0.45;
-          tx = tx * 0.35 + pxT * 0.65 + sway * 0.4;
-          ty = ty * 0.35 + pyT * 0.65 + sway2 * 0.4;
+        if (el) {
+          const pr = layoutBox(el, deck);
+          if (wideNow) {
+            const [ex, ey] = edgeTarget(cx, cy, pr, tg.anchor);
+            tx = ex + sway * 0.25;
+            ty = ey + sway2 * 0.25;
+          } else {
+            const pxT = pr.left + pr.width * 0.5;
+            const pyT = pr.top + pr.height * 0.45;
+            tx = tx * 0.35 + pxT * 0.65 + sway * 0.4;
+            ty = ty * 0.35 + pyT * 0.65 + sway2 * 0.4;
+          }
         }
         const ang = Math.atan2(ty - cy, tx - cx);
-        const sx = cx + Math.cos(ang) * (wideNow ? 32 : 26);
-        const sy = cy + Math.sin(ang) * (wideNow ? 32 : 26);
+        const sx = cx + Math.cos(ang) * (wideNow ? bodyR * 0.58 : 26);
+        const sy = cy + Math.sin(ang) * (wideNow ? bodyR * 0.58 : 26);
         const dx = tx - sx;
         const dy = ty - sy;
         const len = Math.hypot(dx, dy) || 1;
@@ -143,8 +185,8 @@ export function OctopusLayer({
       });
 
       const parts: string[] = [];
-      parts.push(`<circle cx="${cx}" cy="${cy}" r="${wideNow ? 96 : 74}" fill="none" stroke="rgba(45,168,200,0.22)" stroke-width="1.6"/>`);
-      parts.push(`<circle cx="${cx}" cy="${cy}" r="${wideNow ? 132 : 98}" fill="none" stroke="rgba(45,168,200,0.12)" stroke-width="1.2" stroke-dasharray="10 8"/>`);
+      parts.push(`<circle cx="${cx}" cy="${cy}" r="${wideNow ? bodyR * 1.72 : 74}" fill="none" stroke="rgba(45,168,200,0.22)" stroke-width="1.6"/>`);
+      parts.push(`<circle cx="${cx}" cy="${cy}" r="${wideNow ? bodyR * 2.28 : 98}" fill="none" stroke="rgba(45,168,200,0.12)" stroke-width="1.2" stroke-dasharray="10 8"/>`);
       arms.forEach((a, idx) => {
         const tone = a.pos ? (a.pos.upnl > 0.005 ? "good" : a.pos.upnl < -0.005 ? "bad" : "neutral") : "neutral";
         const glow = tone === "good" ? "#10B981" : tone === "bad" ? "#EF4444" : "#22D3EE";
@@ -170,14 +212,15 @@ export function OctopusLayer({
         }
         parts.push(`</g>`);
       });
-      const r = wideNow ? 54 : 44;
+      const r = bodyR;
+      const eye = r / 54;
       parts.push(`<g transform="translate(${cx.toFixed(1)},${cy.toFixed(1)})" filter="url(#octoShadow)">`);
       parts.push(`<circle r="${r}" fill="url(#octoSphere)"/>`);
       parts.push(`<circle r="${r}" fill="url(#octoRim)"/>`);
-      parts.push(`<ellipse cx="${wideNow ? -18 : -14}" cy="${wideNow ? -23 : -18}" rx="${wideNow ? 14 : 11}" ry="${wideNow ? 7 : 5.5}" transform="rotate(-32)" fill="rgba(255,255,255,0.42)"/>`);
+      parts.push(`<ellipse cx="${-18 * eye}" cy="${-23 * eye}" rx="${14 * eye}" ry="${7 * eye}" transform="rotate(-32)" fill="rgba(255,255,255,0.42)"/>`);
       parts.push(`<g transform="rotate(-26)" filter="url(#eyeGlow)">`);
-      parts.push(`<rect x="${wideNow ? -17 : -14}" y="${wideNow ? -11 : -9}" width="${wideNow ? 11.5 : 9.5}" height="${wideNow ? 27 : 22}" rx="${wideNow ? 5.75 : 4.75}" fill="#fff"/>`);
-      parts.push(`<rect x="${wideNow ? 5.5 : 4.5}" y="${wideNow ? -11 : -9}" width="${wideNow ? 11.5 : 9.5}" height="${wideNow ? 27 : 22}" rx="${wideNow ? 5.75 : 4.75}" fill="#fff"/>`);
+      parts.push(`<rect x="${-17 * eye}" y="${-11 * eye}" width="${11.5 * eye}" height="${27 * eye}" rx="${5.75 * eye}" fill="#fff"/>`);
+      parts.push(`<rect x="${5.5 * eye}" y="${-11 * eye}" width="${11.5 * eye}" height="${27 * eye}" rx="${5.75 * eye}" fill="#fff"/>`);
       parts.push(`</g></g>`);
       const layer = svg.querySelector("#octo-live");
       if (layer) layer.innerHTML = parts.join("");

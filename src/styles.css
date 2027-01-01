@@ -215,8 +215,10 @@ body {
 .octo-layer {
   position: absolute;
   left: 0; top: 0;
+  width: 100%;
+  height: 100%;
   pointer-events: none;
-  z-index: 5;
+  z-index: 1;
   overflow: visible;
 }
 .card, .hero { z-index: 2; }
@@ -418,6 +420,8 @@ tr + tr td { border-top: 1px solid var(--line); }
 .layout-painel .bot { grid-template-columns: 54% 1fr; gap: 12px; margin-top: 12px; }
 .layout-painel .col { gap: 12px; }
 .layout-painel .arena { min-height: 370px; }
+.layout-painel .octo-layer { z-index: 1; }
+.layout-painel .card, .layout-painel .hero { z-index: 2; }
 .layout-painel .stopgrid { grid-template-columns: 1fr 145px; }
 .layout-painel .pos-cards { display: none; }
 .layout-painel .desk-table { display: block; }
