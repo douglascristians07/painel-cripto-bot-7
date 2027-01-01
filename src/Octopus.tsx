@@ -1,4 +1,4 @@
-import { useEffect, useRef, type MutableRefObject, type RefObject } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import { coinStyle, signedPct } from "./format";
 import type { Position } from "./live";
 
@@ -6,65 +6,24 @@ export type PanelId = "oport" | "stop" | "filtros" | "carimbo" | "baleias" | "ap
 
 type ArmTarget = {
   pid: PanelId;
-  anchor: [number, number];
-  mobAngle: number;
-  mobReach: [number, number];
   coinIdx: number;
   side: number;
+  slot: number;
 };
 
 const TARGETS: ArmTarget[] = [
-  { pid: "oport", anchor: [0.76, 0.84], mobAngle: -2.25, mobReach: [135, 118], coinIdx: 0, side: -1 },
-  { pid: "stop", anchor: [0.64, 0.82], mobAngle: -0.9, mobReach: [135, 118], coinIdx: 1, side: 1 },
-  { pid: "carimbo", anchor: [0.78, 0.62], mobAngle: -0.22, mobReach: [162, 85], coinIdx: 2, side: 1 },
-  { pid: "aposta", anchor: [0.24, 0.52], mobAngle: 0.42, mobReach: [158, 95], coinIdx: 3, side: 1 },
-  { pid: "pilhas", anchor: [0.34, 0.2], mobAngle: 1.1, mobReach: [130, 128], coinIdx: 4, side: 1 },
-  { pid: "graficos", anchor: [0.46, 0.14], mobAngle: 2.04, mobReach: [130, 128], coinIdx: 5, side: -1 },
-  { pid: "baleias", anchor: [0.8, 0.54], mobAngle: 2.72, mobReach: [158, 95], coinIdx: 0, side: -1 },
-  { pid: "filtros", anchor: [0.82, 0.52], mobAngle: -2.92, mobReach: [162, 85], coinIdx: 1, side: -1 },
+  { pid: "oport", coinIdx: 0, side: -1, slot: 0 },
+  { pid: "stop", coinIdx: 1, side: 1, slot: 0 },
+  { pid: "filtros", coinIdx: 1, side: -1, slot: 1 },
+  { pid: "carimbo", coinIdx: 2, side: 1, slot: 1 },
+  { pid: "baleias", coinIdx: 0, side: -1, slot: 2 },
+  { pid: "aposta", coinIdx: 3, side: 1, slot: 2 },
+  { pid: "graficos", coinIdx: 5, side: -1, slot: 3 },
+  { pid: "pilhas", coinIdx: 4, side: 1, slot: 3 },
 ];
 
-type LayoutBox = { left: number; top: number; width: number; height: number };
-
-function layoutBox(el: HTMLElement, root: HTMLElement): LayoutBox {
-  const rr = root.getBoundingClientRect();
-  const er = el.getBoundingClientRect();
-  const sx = rr.width / (root.offsetWidth || rr.width || 1);
-  const sy = rr.height / (root.offsetHeight || rr.height || 1);
-  return {
-    left: (er.left - rr.left) / (sx || 1),
-    top: (er.top - rr.top) / (sy || 1),
-    width: er.width / (sx || 1),
-    height: er.height / (sy || 1),
-  };
-}
-
-function edgeTarget(cx: number, cy: number, box: LayoutBox, anchor: [number, number]): [number, number] {
-  const ix = box.left + box.width * anchor[0];
-  const iy = box.top + box.height * anchor[1];
-  const dx = ix - cx;
-  const dy = iy - cy;
-  const len = Math.hypot(dx, dy) || 1;
-  const ux = dx / len;
-  const uy = dy / len;
-  let hit = len;
-  const slabs: [number, number, number, number][] = [
-    [box.left, box.top, box.left, box.top + box.height],
-    [box.left + box.width, box.top, box.left + box.width, box.top + box.height],
-    [box.left, box.top, box.left + box.width, box.top],
-    [box.left, box.top + box.height, box.left + box.width, box.top + box.height],
-  ];
-  for (const [x1, y1, x2, y2] of slabs) {
-    const ex = x2 - x1;
-    const ey = y2 - y1;
-    const den = ux * ey - uy * ex;
-    if (Math.abs(den) < 1e-6) continue;
-    const t = ((x1 - cx) * ey - (y1 - cy) * ex) / den;
-    const u = ((x1 - cx) * uy - (y1 - cy) * ux) / den;
-    if (t > 8 && t < hit && u >= -0.02 && u <= 1.02) hit = t;
-  }
-  const reach = Math.max(12, hit + 14);
-  return [cx + ux * reach, cy + uy * reach];
+function clamp(n: number, min: number, max: number) {
+  return Math.max(min, Math.min(max, n));
 }
 
 function buildTentacle(
@@ -100,16 +59,12 @@ function buildTentacle(
 }
 
 export function OctopusLayer({
-  deckRef,
   arenaRef,
-  panelRefs,
   positions,
   focus,
   wide,
 }: {
-  deckRef: RefObject<HTMLDivElement | null>;
   arenaRef: RefObject<HTMLDivElement | null>;
-  panelRefs: MutableRefObject<Partial<Record<PanelId, HTMLDivElement | null>>>;
   positions: Position[];
   focus: PanelId;
   wide: boolean;
@@ -128,65 +83,52 @@ export function OctopusLayer({
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const draw = (t: number) => {
       const svg = svgRef.current;
-      const deck = deckRef.current;
       const arena = arenaRef.current;
-      if (!svg || !deck || !arena) return;
-      const layoutW = deck.offsetWidth;
-      const layoutH = deck.offsetHeight;
-      const ar = layoutBox(arena, deck);
+      if (!svg || !arena) return;
+      const w = arena.offsetWidth;
+      const h = arena.offsetHeight;
+      if (w < 40 || h < 40) return;
       const wideNow = wideRef.current;
-      const cx = ar.left + ar.width / 2;
-      const cy = ar.top + ar.height / 2;
-      const span = Math.max(180, Math.min(ar.width, ar.height));
-      const bodyR = wideNow ? Math.max(62, span * 0.24) : 44;
-      svg.setAttribute("width", String(layoutW));
-      svg.setAttribute("height", String(layoutH));
-      svg.setAttribute("viewBox", "0 0 " + layoutW + " " + layoutH);
+      const cx = w / 2;
+      const cy = h / 2;
+      const padX = wideNow ? 34 : 28;
+      const padY = wideNow ? 26 : 22;
+      const bodyR = Math.max(36, Math.min(w, h) * (wideNow ? 0.2 : 0.18));
+      svg.setAttribute("width", String(w));
+      svg.setAttribute("height", String(h));
+      svg.setAttribute("viewBox", "0 0 " + w + " " + h);
 
       const arms = TARGETS.map((tg, k) => {
-        const el = panelRefs.current[tg.pid];
         const active = focusRef.current === tg.pid;
-        const sway = Math.sin(t / 1150 + k * 0.95) * 9;
-        const sway2 = Math.cos(t / 1450 + k * 1.2) * 7;
-        let tx = cx + Math.cos(tg.mobAngle) * tg.mobReach[0] + sway;
-        let ty = cy + Math.sin(tg.mobAngle) * tg.mobReach[1] + sway2;
-        if (el) {
-          const pr = layoutBox(el, deck);
-          if (wideNow) {
-            const [ex, ey] = edgeTarget(cx, cy, pr, tg.anchor);
-            tx = ex + sway * 0.25;
-            ty = ey + sway2 * 0.25;
-          } else {
-            const pxT = pr.left + pr.width * 0.5;
-            const pyT = pr.top + pr.height * 0.45;
-            tx = tx * 0.35 + pxT * 0.65 + sway * 0.4;
-            ty = ty * 0.35 + pyT * 0.65 + sway2 * 0.4;
-          }
-        }
+        const sway = Math.sin(t / 1150 + k * 0.95) * 7;
+        const sway2 = Math.cos(t / 1450 + k * 1.2) * 5;
+        const lane = padY + ((tg.slot + 0.5) / 4) * (h - 2 * padY);
+        const tx = clamp((tg.side < 0 ? padX : w - padX) + sway * 0.35, padX, w - padX);
+        const ty = clamp(lane + sway2, padY, h - padY);
         const ang = Math.atan2(ty - cy, tx - cx);
-        const sx = cx + Math.cos(ang) * (wideNow ? bodyR * 0.58 : 26);
-        const sy = cy + Math.sin(ang) * (wideNow ? bodyR * 0.58 : 26);
+        const sx = cx + Math.cos(ang) * bodyR * 0.62;
+        const sy = cy + Math.sin(ang) * bodyR * 0.62;
         const dx = tx - sx;
         const dy = ty - sy;
         const len = Math.hypot(dx, dy) || 1;
         const nx = -dy / len;
         const ny = dx / len;
-        const wave = Math.sin(t / 980 + k * 1.35) * 14;
-        const b1 = (tg.side * 30 + wave) * (wideNow ? 1 : 0.72);
-        const b2 = (-tg.side * 22 - wave * 0.7) * (wideNow ? 1 : 0.72);
+        const wave = Math.sin(t / 980 + k * 1.35) * 10;
+        const b1 = tg.side * 16 + wave;
+        const b2 = -tg.side * 12 - wave * 0.6;
         const geo = buildTentacle(
           sx, sy,
-          sx + dx * 0.34 + nx * b1, sy + dy * 0.34 + ny * b1,
-          sx + dx * 0.7 + nx * b2, sy + dy * 0.7 + ny * b2,
-          tx, ty, wideNow ? 18 : 14, 2.8, wideNow ? 18 : 14,
+          clamp(sx + dx * 0.34 + nx * b1, 8, w - 8), clamp(sy + dy * 0.34 + ny * b1, 8, h - 8),
+          clamp(sx + dx * 0.7 + nx * b2, 8, w - 8), clamp(sy + dy * 0.7 + ny * b2, 8, h - 8),
+          tx, ty, wideNow ? 16 : 13, 2.6, wideNow ? 16 : 14,
         );
         const pos = posRef.current.length ? posRef.current[tg.coinIdx % posRef.current.length] : null;
         return { tg, active, geo, pos, tx, ty };
       });
 
       const parts: string[] = [];
-      parts.push(`<circle cx="${cx}" cy="${cy}" r="${wideNow ? bodyR * 1.72 : 74}" fill="none" stroke="rgba(45,168,200,0.22)" stroke-width="1.6"/>`);
-      parts.push(`<circle cx="${cx}" cy="${cy}" r="${wideNow ? bodyR * 2.28 : 98}" fill="none" stroke="rgba(45,168,200,0.12)" stroke-width="1.2" stroke-dasharray="10 8"/>`);
+      parts.push(`<circle cx="${cx}" cy="${cy}" r="${bodyR * 1.55}" fill="none" stroke="rgba(45,168,200,0.22)" stroke-width="1.6"/>`);
+      parts.push(`<circle cx="${cx}" cy="${cy}" r="${bodyR * 2.05}" fill="none" stroke="rgba(45,168,200,0.12)" stroke-width="1.2" stroke-dasharray="10 8"/>`);
       arms.forEach((a, idx) => {
         const tone = a.pos ? (a.pos.upnl > 0.005 ? "good" : a.pos.upnl < -0.005 ? "bad" : "neutral") : "neutral";
         const glow = tone === "good" ? "#10B981" : tone === "bad" ? "#EF4444" : "#22D3EE";
@@ -203,7 +145,10 @@ export function OctopusLayer({
           const [bg, fg, glyph] = coinStyle(a.pos.coin);
           const pct = a.pos.entry ? ((a.pos.mid - a.pos.entry) / a.pos.entry) * 100 * (a.pos.szi < 0 ? -1 : 1) : 0;
           const good = a.pos.upnl >= 0;
-          parts.push(`<g transform="translate(${a.geo.mid[0].toFixed(1)},${a.geo.mid[1].toFixed(1)})">`);
+          const badgeW = 62;
+          const bx = clamp(a.geo.mid[0], 16, w - badgeW);
+          const by = clamp(a.geo.mid[1], 16, h - 16);
+          parts.push(`<g transform="translate(${bx.toFixed(1)},${by.toFixed(1)})">`);
           parts.push(`<circle r="12" fill="${bg}" stroke="#fff" stroke-width="2.2"/>`);
           parts.push(`<text y="4" text-anchor="middle" font-size="11" font-weight="800" fill="${fg}">${glyph}</text>`);
           parts.push(`<rect x="13" y="-11" width="46" height="17" rx="5" fill="${good ? "#10B981" : "#EF4444"}"/>`);
@@ -212,11 +157,10 @@ export function OctopusLayer({
         }
         parts.push(`</g>`);
       });
-      const r = bodyR;
-      const eye = r / 54;
+      const eye = bodyR / 54;
       parts.push(`<g transform="translate(${cx.toFixed(1)},${cy.toFixed(1)})" filter="url(#octoShadow)">`);
-      parts.push(`<circle r="${r}" fill="url(#octoSphere)"/>`);
-      parts.push(`<circle r="${r}" fill="url(#octoRim)"/>`);
+      parts.push(`<circle r="${bodyR}" fill="url(#octoSphere)"/>`);
+      parts.push(`<circle r="${bodyR}" fill="url(#octoRim)"/>`);
       parts.push(`<ellipse cx="${-18 * eye}" cy="${-23 * eye}" rx="${14 * eye}" ry="${7 * eye}" transform="rotate(-32)" fill="rgba(255,255,255,0.42)"/>`);
       parts.push(`<g transform="rotate(-26)" filter="url(#eyeGlow)">`);
       parts.push(`<rect x="${-17 * eye}" y="${-11 * eye}" width="${11.5 * eye}" height="${27 * eye}" rx="${5.75 * eye}" fill="#fff"/>`);
@@ -240,7 +184,7 @@ export function OctopusLayer({
       cancelAnimationFrame(raf);
       window.removeEventListener("resize", onResize);
     };
-  }, [arenaRef, deckRef, panelRefs]);
+  }, [arenaRef]);
 
   return (
     <svg ref={svgRef} className="octo-layer" aria-hidden="true">

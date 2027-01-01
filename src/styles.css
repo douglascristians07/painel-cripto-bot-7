@@ -211,15 +211,15 @@ body {
 
 .row1, .mid, .bot { display: grid; gap: 10px; margin-top: 10px; }
 .col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.arena { position: relative; min-height: 250px; }
+.arena { position: relative; min-height: 250px; overflow: hidden; }
 .octo-layer {
   position: absolute;
   left: 0; top: 0;
   width: 100%;
   height: 100%;
   pointer-events: none;
-  z-index: 6;
-  overflow: visible;
+  z-index: 1;
+  overflow: hidden;
 }
 .card, .hero { z-index: 2; }
 
@@ -404,7 +404,7 @@ tr + tr td { border-top: 1px solid var(--line); }
 
 .layout-lista .mid { grid-template-columns: 1fr 1fr; }
 .layout-lista .arena { grid-column: 1 / -1; order: -1; min-height: 280px; }
-.layout-lista .octo-layer { z-index: 6; pointer-events: none; }
+.layout-lista .octo-layer { z-index: 1; pointer-events: none; }
 .layout-lista .card, .layout-lista .hero { position: relative; z-index: 2; }
 .layout-lista .stopgrid { grid-template-columns: 1fr; }
 .layout-lista .charts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -420,7 +420,7 @@ tr + tr td { border-top: 1px solid var(--line); }
 .layout-painel .bot { grid-template-columns: 54% 1fr; gap: 12px; margin-top: 12px; }
 .layout-painel .col { gap: 12px; }
 .layout-painel .arena { min-height: 370px; }
-.layout-painel .octo-layer { z-index: 6; pointer-events: none; }
+.layout-painel .octo-layer { z-index: 1; pointer-events: none; }
 .layout-painel .card, .layout-painel .hero { z-index: 2; }
 .layout-painel .stopgrid { grid-template-columns: 1fr 145px; }
 .layout-painel .pos-cards { display: none; }

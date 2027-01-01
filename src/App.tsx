@@ -406,7 +406,6 @@ export default function App() {
         {snap?.error && !snap.at && <div className="card" style={{ marginTop: 10 }}>Sem conexão com a Hyperliquid: {snap.error}</div>}
 
         <div ref={deckRef} style={{ position: "relative" }}>
-          <OctopusLayer deckRef={deckRef} arenaRef={arenaRef} panelRefs={panelRefs} positions={positions} focus={focus} wide={wide} />
 
           <div className="row1">
             <div ref={setPanel("oport")} className={focusClass("oport")}>
@@ -528,6 +527,7 @@ export default function App() {
             </div>
 
             <div ref={arenaRef} className="arena">
+              <OctopusLayer arenaRef={arenaRef} positions={positions} focus={focus} wide={wide} />
               {floats.map((f) => (
                 <div key={f.id} className="float-pnl" style={{ left: "calc(50% + " + f.dx + "px)", top: "24%", background: f.good ? "#10B981" : "#EF4444" }}>
                   {f.text}
