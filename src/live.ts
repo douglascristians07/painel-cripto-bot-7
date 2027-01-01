@@ -75,6 +75,7 @@ export type Snapshot = {
   spot: number | null;
   hold: number | null;
   acct: number | null;
+  marginUsed: number | null;
   positions: Position[];
   fills: Fill[];
   closed: Closed[];
@@ -196,6 +197,7 @@ export class LiveFeed {
     spot: null,
     hold: null,
     acct: null,
+    marginUsed: null,
     positions: [],
     fills: [],
     closed: [],
@@ -343,6 +345,20 @@ export class LiveFeed {
     this.orders = next;
   }
 
+  private marginFromState(
+    ch: {
+      marginSummary?: { totalMarginUsed?: string };
+      crossMarginSummary?: { totalMarginUsed?: string };
+    },
+    positions: Position[],
+  ): number {
+    if (ch.marginSummary?.totalMarginUsed != null) return num(ch.marginSummary.totalMarginUsed);
+    const cross = num(ch.crossMarginSummary?.totalMarginUsed);
+    const isolated = positions.filter((p) => p.margin !== "cross").reduce((s, p) => s + p.marginUsed, 0);
+    if (ch.crossMarginSummary?.totalMarginUsed != null) return cross + isolated;
+    return positions.reduce((s, p) => s + p.marginUsed, 0);
+  }
+
   private readPositions(raw: { position: { coin: string; szi: string; entryPx: string; unrealizedPnl: string; positionValue: string; marginUsed: string; leverage: { type: string; value: number } } }[]): Position[] {
     return raw.map((ap) => {
       const p = ap.position;
@@ -369,7 +385,11 @@ export class LiveFeed {
     if (!this.alive) return;
     try {
       const [ch, spot, oo, mids] = await Promise.all([
-        postInfo<{ marginSummary?: { accountValue: string }; assetPositions?: Parameters<LiveFeed["readPositions"]>[0] }>({ type: "clearinghouseState", user: ACCOUNT }),
+        postInfo<{
+          marginSummary?: { accountValue: string; totalMarginUsed?: string };
+          crossMarginSummary?: { totalMarginUsed?: string };
+          assetPositions?: Parameters<LiveFeed["readPositions"]>[0];
+        }>({ type: "clearinghouseState", user: ACCOUNT }),
         postInfo<{ balances?: { coin: string; total: string; hold: string }[] }>({ type: "spotClearinghouseState", user: ACCOUNT }),
         postInfo<RawOrder[]>({ type: "frontendOpenOrders", user: ACCOUNT }),
         postInfo<Record<string, string>>({ type: "allMids" }),
@@ -383,6 +403,7 @@ export class LiveFeed {
         spot: spotTotal != null && spotTotal >= 0 ? spotTotal : this.snap.spot,
         hold: usdc ? num(usdc.hold) : this.snap.hold,
         acct: num(ch.marginSummary?.accountValue),
+        marginUsed: this.marginFromState(ch, positions),
         positions,
       });
       this.syncTradeSubs(positions.map((p) => p.coin));
@@ -672,10 +693,15 @@ export class LiveFeed {
       return;
     }
     if (ch === "clearinghouseState" && data) {
-      const inner = (data.clearinghouseState as { assetPositions?: Parameters<LiveFeed["readPositions"]>[0]; marginSummary?: { accountValue: string } }) || data;
+      const inner = (data.clearinghouseState as {
+        assetPositions?: Parameters<LiveFeed["readPositions"]>[0];
+        marginSummary?: { accountValue: string; totalMarginUsed?: string };
+        crossMarginSummary?: { totalMarginUsed?: string };
+      }) || data;
       const positions = this.readPositions((inner.assetPositions as Parameters<LiveFeed["readPositions"]>[0]) || []);
       this.touch({
         acct: num(inner.marginSummary?.accountValue),
+        marginUsed: this.marginFromState(inner, positions),
         positions,
       });
       return;
@@ -708,11 +734,17 @@ export class LiveFeed {
       return;
     }
     if (ch === "webData2" && data) {
-      const state = data.clearinghouseState as { assetPositions?: Parameters<LiveFeed["readPositions"]>[0]; marginSummary?: { accountValue: string } } | undefined;
+      const state = data.clearinghouseState as {
+        assetPositions?: Parameters<LiveFeed["readPositions"]>[0];
+        marginSummary?: { accountValue: string; totalMarginUsed?: string };
+        crossMarginSummary?: { totalMarginUsed?: string };
+      } | undefined;
       if (state?.assetPositions) {
+        const positions = this.readPositions(state.assetPositions);
         this.touch({
           acct: num(state.marginSummary?.accountValue),
-          positions: this.readPositions(state.assetPositions),
+          marginUsed: this.marginFromState(state, positions),
+          positions,
         });
       }
     }

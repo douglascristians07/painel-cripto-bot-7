@@ -244,9 +244,10 @@ export default function App() {
   const totalLost = closed.filter((c) => c.pnl - c.fee <= 0).reduce((s, c) => s + c.pnl - c.fee, 0);
   const todayNet = fills.filter((f) => f.t >= brtDayStart(now)).reduce((s, f) => s + f.pnl - f.fee, 0);
   const unreal = positions.reduce((s, p) => s + p.upnl, 0);
-  const marginUsed = positions.reduce((s, p) => s + p.marginUsed, 0);
-  const spot = snap?.spot ?? 0;
-  const inPlay = spot > 0 ? Math.min(100, (marginUsed / spot) * 100) : 0;
+  const marginUsed = snap?.marginUsed ?? positions.reduce((s, p) => s + p.marginUsed, 0);
+  const acctValue = snap?.acct ?? 0;
+  const inPlay = acctValue > 0 ? (marginUsed / acctValue) * 100 : 0;
+  const ringPct = Math.max(0, Math.min(100, inPlay));
   const frozen = todayNet <= -6;
   const equity = useMemo(() => {
     let acc = 0;
@@ -320,7 +321,7 @@ export default function App() {
   const whaleAngle = -90 + activeWhaleIdx * 45;
   const stopPct = stopPos && stopPos.entry ? ((stopPos.mid - stopPos.entry) / stopPos.entry) * 100 * (stopPos.szi < 0 ? -1 : 1) : 0;
   const stopDistPct = stopPos && stopPos.stop !== null && stopPos.entry ? ((stopPos.stop - stopPos.entry) / stopPos.entry) * 100 : null;
-  const filledBars = Math.round((inPlay / 100) * 10);
+  const filledBars = Math.round((ringPct / 100) * 10);
 
   const stackBuckets = useMemo(() => {
     const map = new Map<string, { label: string; wins: Closed[]; losses: Closed[] }>();
@@ -586,29 +587,36 @@ export default function App() {
               <div ref={setPanel("aposta")} className={focusClass("aposta")}>
                 <div className="head">
                   <span className="title">Tamanho da aposta</span>
-                  <span className="sub">{Math.round(inPlay)}% em jogo</span>
+                  <span className="sub">{snap ? Math.round(inPlay) + "% da carteira" : "—"}</span>
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                   <svg viewBox="0 0 96 96" width="84" height="84">
                     <circle cx="48" cy="48" r="40" fill="none" stroke="var(--track)" strokeWidth="6" />
-                    <circle cx="48" cy="48" r="40" fill="none" stroke="#2563EB" strokeWidth="6" strokeLinecap="round" strokeDasharray={(inPlay / 100) * 251 + " 260"} transform="rotate(-90 48 48)" />
+                    <circle cx="48" cy="48" r="40" fill="none" stroke="#2563EB" strokeWidth="6" strokeLinecap="round" strokeDasharray={(ringPct / 100) * 251 + " 260"} transform="rotate(-90 48 48)" />
                     <circle cx="48" cy="48" r="30" fill="var(--tile)" stroke="var(--line)" />
-                    <line x1="48" y1="48" x2={48 + Math.cos(((-90 + (inPlay / 100) * 300) * Math.PI) / 180) * 22} y2={48 + Math.sin(((-90 + (inPlay / 100) * 300) * Math.PI) / 180) * 22} stroke="#2563EB" strokeWidth="4" strokeLinecap="round" />
+                    <text x="48" y="46" textAnchor="middle" fontSize="13" fontWeight="800" fill="var(--ink)">{snap ? Math.round(inPlay) + "%" : "—"}</text>
+                    <text x="48" y="58" textAnchor="middle" fontSize="7.5" fontWeight="700" fill="var(--muted)">da carteira</text>
                   </svg>
-                  <div>
-                    <div className="mono" style={{ fontSize: 10, color: "var(--muted)" }}>última entrada</div>
-                    <div style={{ fontSize: 21, fontWeight: 900 }}>{lastOpen ? usd(lastOpen.sz * lastOpen.px) : "—"}</div>
+                  <div style={{ minWidth: 0 }}>
+                    <div className="mono" style={{ fontSize: 10, color: "var(--muted)" }}>Margem em uso</div>
+                    <div style={{ fontSize: 21, fontWeight: 900 }}>{snap ? usd(marginUsed) : "—"}</div>
+                    <div className="mono" style={{ fontSize: 11, marginTop: 3 }}>
+                      PNL aberto{" "}
+                      <b style={{ color: unreal >= 0 ? "#10B981" : "#EF4444" }}>{snap ? signedUsd(unreal) : "—"}</b>
+                    </div>
+                    <div className="mono" style={{ fontSize: 10, color: "var(--muted)", marginTop: 2 }}>
+                      conta {snap?.acct == null ? "—" : usd(snap.acct)}
+                    </div>
                     {lastOpen && (
-                      <div style={{ display: "flex", alignItems: "center", gap: 5, marginTop: 3 }}>
-                        <CoinBadge coin={lastOpen.coin} size={16} />
-                        <span className="mono" style={{ fontSize: 11, fontWeight: 700 }}>{lastOpen.coin}</span>
+                      <div className="mono" style={{ fontSize: 10, color: "var(--muted)", marginTop: 3 }}>
+                        última entrada {usd(lastOpen.sz * lastOpen.px)} · {lastOpen.coin}
                       </div>
                     )}
                   </div>
                 </div>
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(10, 1fr)", gap: 4, marginTop: 10 }}>
                   {Array.from({ length: 10 }).map((_, i) => (
-                    <div key={i} style={{ height: 16, borderRadius: 3, background: i < filledBars ? (i === filledBars - 1 ? "#2563EB" : "#93B4E8") : "#E2E8F0" }} />
+                    <div key={i} style={{ height: 16, borderRadius: 3, background: i < filledBars ? (i === filledBars - 1 ? "#2563EB" : "#93B4E8") : "var(--track)" }} />
                   ))}
                 </div>
               </div>

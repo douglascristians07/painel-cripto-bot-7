@@ -63,7 +63,7 @@ function edgeTarget(cx: number, cy: number, box: LayoutBox, anchor: [number, num
     const u = ((x1 - cx) * uy - (y1 - cy) * ux) / den;
     if (t > 8 && t < hit && u >= -0.02 && u <= 1.02) hit = t;
   }
-  const reach = Math.max(12, hit - 6);
+  const reach = Math.max(12, hit + 14);
   return [cx + ux * reach, cy + uy * reach];
 }
 
