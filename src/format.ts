@@ -37,6 +37,12 @@ export function brtDayStart(ms: number): number {
   return guess - check.hh * 3600 * 1000;
 }
 
+export function displaySma(text: string): string {
+  return text
+    .replace(/SMA\s*21/gi, "SMA amarela")
+    .replace(/SMA\s*8/gi, "SMA branca");
+}
+
 export function usd(n: number, d = 2): string {
   const s = Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
   return (n < 0 ? "-$" : "$") + s;

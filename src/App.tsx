@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
-  BOT_START, brt, brtDayStart, coinStyle, fmtK, px, signedPct, signedUsd, usd,
+  BOT_START, brt, brtDayStart, coinStyle, displaySma, fmtK, px, signedPct, signedUsd, usd,
 } from "./format";
 import { LiveFeed, type Closed, type LiveEvent, type Position, type Snapshot } from "./live";
 import { OctopusLayer, type PanelId } from "./Octopus";
@@ -265,7 +265,6 @@ export default function App() {
   const [painelScale, setPainelScale] = useState(1);
   const [painelH, setPainelH] = useState(0);
   const [painelFluid, setPainelFluid] = useState(() => readLayout() === "painel" && window.innerWidth >= 1056);
-  const [focus, setFocus] = useState<PanelId>("stop");
   const [stampIdx, setStampIdx] = useState(0);
   const [stopIdx, setStopIdx] = useState(0);
   const [fastOffset, setFastOffset] = useState(0);
@@ -283,12 +282,10 @@ export default function App() {
     const off = feed.subscribe(setSnap);
     const offEv = feed.onEvent((ev: LiveEvent) => {
       if (ev.kind === "open") {
-        setFocus("oport");
         const id = Date.now();
         setFloats((f) => [...f.slice(-2), { id, text: "abriu " + ev.coin, good: true, dx: -36 }]);
         window.setTimeout(() => setFloats((f) => f.filter((x) => x.id !== id)), 2600);
       } else {
-        setFocus("carimbo");
         setStampIdx(0);
         setSlamKey((k) => k + 1);
         const id = Date.now();
@@ -402,7 +399,6 @@ export default function App() {
     const id = window.setInterval(() => {
       i += 1;
       const p = panels[i % panels.length];
-      setFocus(p);
       setFastOffset((o) => o + 1);
       if (p === "stop") setStopIdx((k) => k + 1);
       if (p === "carimbo" && closedRef.current.length) {
@@ -414,7 +410,7 @@ export default function App() {
   }, []);
 
   const setPanel = (id: PanelId) => (el: HTMLDivElement | null) => { panelRefs.current[id] = el; };
-  const focusClass = (id: PanelId) => "card" + (focus === id ? " focus" : "");
+  const focusClass = () => "card";
 
   const filters = [
     { code: "3 POS", ok: openCount <= maxPositions },
@@ -536,7 +532,7 @@ export default function App() {
         <div ref={deckRef} style={{ position: "relative" }}>
 
           <div className="row1">
-            <div ref={setPanel("oport")} data-panel="oport" className={focusClass("oport")}>
+            <div ref={setPanel("oport")} data-panel="oport" className={focusClass()}>
               <div className="head">
                 <span className="title">Novas oportunidades</span>
                 <span className="sub">{watch.length} no radar · <b style={{ color: "#059669" }}>{openCount} abertas</b></span>
@@ -555,15 +551,15 @@ export default function App() {
                     )}
                     {snap.lastFilter && (
                       <span className="chip" style={{ background: snap.lastFilter.passed ? "#10B981" : "#EF4444" }}>
-                        {snap.lastFilter.passed ? "filtro ok" : "pulado: " + (snap.lastFilter.reason || "sem motivo")}
+                        {snap.lastFilter.passed ? "filtro ok" : "pulado: " + displaySma(snap.lastFilter.reason || "sem motivo")}
                       </span>
                     )}
                   </div>
                   {snap.lastFilter && (
                     <div className="mono filter-inds">
                       <span>PST {snap.lastFilter.pst == null ? "—" : px(snap.lastFilter.pst)}</span>
-                      <span>SMA8 {snap.lastFilter.sma8 == null ? "—" : px(snap.lastFilter.sma8)}</span>
-                      <span>SMA21 {snap.lastFilter.sma21 == null ? "—" : px(snap.lastFilter.sma21)}</span>
+                      <span>SMA branca {snap.lastFilter.sma8 == null ? "—" : px(snap.lastFilter.sma8)}</span>
+                      <span>SMA amarela {snap.lastFilter.sma21 == null ? "—" : px(snap.lastFilter.sma21)}</span>
                       <span>vol {snap.lastFilter.vol == null ? "—" : fmtVol(snap.lastFilter.vol)}{snap.lastFilter.volMa20 != null ? " / " + fmtVol(snap.lastFilter.volMa20) : ""}</span>
                     </div>
                   )}
@@ -582,7 +578,7 @@ export default function App() {
               {!watch.length && <div className="empty">{snap?.lastAlert ? "Sem cotação ainda para o último alerta." : "Aguardando o próximo alerta FAST."}</div>}
             </div>
 
-            <div ref={setPanel("stop")} data-panel="stop" className={focusClass("stop")}>
+            <div ref={setPanel("stop")} data-panel="stop" className={focusClass()}>
               <div className="head">
                 <span className="title">Braço move o stop</span>
                 <span className="sub">{positions.length ? openCount + "/" + maxPositions + " abertas" : "sem posição"}</span>
@@ -632,7 +628,7 @@ export default function App() {
 
           <div className="mid">
             <div className="col">
-              <div ref={setPanel("filtros")} data-panel="filtros" className={focusClass("filtros")}>
+              <div ref={setPanel("filtros")} data-panel="filtros" className={focusClass()}>
                 <div className="head">
                   <span className="title">Seis chaves</span>
                   <span className="sub">{filters.filter((f) => !f.ok).length} desligadas</span>
@@ -657,7 +653,7 @@ export default function App() {
                 </div>
               </div>
 
-              <div ref={setPanel("placar")} data-panel="placar" className={focusClass("placar")}>
+              <div ref={setPanel("placar")} data-panel="placar" className={focusClass()}>
                 <div className="head">
                   <span className="title">Placar</span>
                   <span className="sub">{feedReady ? placarTrades.length + " operações" : "—"}</span>
@@ -685,7 +681,7 @@ export default function App() {
               <div
                 ref={setPanel("carimbo")}
                 data-panel="carimbo"
-                className={focusClass("carimbo") + " clickable"}
+                className={focusClass() + " clickable"}
                 role="button"
                 tabIndex={0}
                 aria-label="Abrir operações fechadas"
@@ -731,7 +727,7 @@ export default function App() {
                 })() : <div className="empty">Nenhuma saída desde o início do bot.</div>}
               </div>
 
-              <div ref={setPanel("aposta")} data-panel="aposta" className={focusClass("aposta")}>
+              <div ref={setPanel("aposta")} data-panel="aposta" className={focusClass()}>
                 <div className="head">
                   <span className="title">Tamanho da aposta</span>
                   <span className="sub">{feedReady ? Math.round(inPlay) + "% da carteira" : "—"}</span>
@@ -780,7 +776,7 @@ export default function App() {
 
           <div className="bot">
             <div className="col">
-              <div ref={setPanel("graficos")} data-panel="graficos" className={focusClass("graficos")}>
+              <div ref={setPanel("graficos")} data-panel="graficos" className={focusClass()}>
                 <div className="head">
                   <span className="title">Gráficos rápidos</span>
                   <span className="sub">velas 1m · {positions.length} abertas</span>
@@ -813,7 +809,7 @@ export default function App() {
               </div>
             </div>
 
-            <div ref={setPanel("pilhas")} data-panel="pilhas" className={focusClass("pilhas")} style={{ display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
+            <div ref={setPanel("pilhas")} data-panel="pilhas" className={focusClass()} style={{ display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
               <div className="head">
                 <span className="title">Pilhas de moedas</span>
                 <span className="sub">{stackClosed.length} operações</span>
@@ -876,7 +872,7 @@ export default function App() {
           <div style={{ fontWeight: 800, fontSize: 16, marginBottom: 8 }}>Como funciona o CRIPTO BOT 7</div>
           <div className="rules">
             {RULES.map(([t, d]) => (
-              <div key={t} className="rule"><b>{t}</b><p>{d}</p></div>
+              <div key={t} className="rule"><b>{displaySma(t)}</b><p>{displaySma(d)}</p></div>
             ))}
           </div>
         </div>

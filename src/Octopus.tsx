@@ -193,7 +193,11 @@ export function OctopusLayer({
       const light = phone();
       nextAct = t + (light ? 3200 : 2600);
       actUntil = t + (light ? 780 : 700);
-      actor = (actor + 1) % 8;
+      const heldCount = Math.min(3, posRef.current.length);
+      const free = [];
+      for (let i = heldCount; i < 8; i++) free.push(i);
+      if (!free.length) return;
+      actor = free[(free.indexOf(actor) + 1 + free.length) % free.length];
       const arm = arms[actor];
       const kind = actor % 4;
       clearFx();
@@ -458,8 +462,9 @@ export function OctopusLayer({
       }
 
       const rest = homes(t, w, h);
+      const held = posRef.current.slice(0, 3);
       arms.forEach((arm, i) => {
-        const dest = i === actor && t < actUntil ? arm.home : rest[i];
+        const dest = i >= held.length && i === actor && t < actUntil ? arm.home : rest[i];
         const whip = i === actor && t < actUntil ? 0.22 : 0.08;
         arm.vel.x = lerp(arm.vel.x, (dest.x - arm.tip.x) * whip, 0.35);
         arm.vel.y = lerp(arm.vel.y, (dest.y - arm.tip.y) * whip, 0.35);
@@ -486,10 +491,12 @@ export function OctopusLayer({
         ctx.globalAlpha = grabbing && i === actor ? 0.55 : 0.92;
         drawTentacle(sx, sy, arm.tip.x, arm.tip.y, arm.phase, t, thick);
         ctx.globalAlpha = 1;
-        if (arm.hold) {
-          const [bg, fg, glyph] = coinStyle(arm.hold.coin);
+        const heldCoin = held[i]?.coin || arm.hold?.coin;
+        if (heldCoin) {
+          const [bg, fg, glyph] = coinStyle(heldCoin);
+          const r = held[i] ? 14 : 12;
           frontCtx.beginPath();
-          frontCtx.arc(arm.tip.x, arm.tip.y, 12, 0, Math.PI * 2);
+          frontCtx.arc(arm.tip.x, arm.tip.y, r, 0, Math.PI * 2);
           frontCtx.fillStyle = bg;
           frontCtx.fill();
           frontCtx.strokeStyle = "#fff";
