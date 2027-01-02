@@ -312,10 +312,20 @@ export class LiveFeed {
   }
 
   private async loadFeed(): Promise<FeedFile> {
-    const primary = await this.fetchFeed(FEED_API, true);
-    if (primary) return primary;
-    const fallback = await this.fetchFeed(FEED_RAW + "?t=" + Date.now(), false);
-    if (fallback) return fallback;
+    let primaryErr: unknown = null;
+    try {
+      const primary = await this.fetchFeed(FEED_API, true);
+      if (primary) return primary;
+    } catch (err) {
+      primaryErr = err;
+    }
+    try {
+      const fallback = await this.fetchFeed(FEED_RAW + "?t=" + Date.now(), false);
+      if (fallback) return fallback;
+    } catch (err) {
+      if (!primaryErr) primaryErr = err;
+    }
+    if (primaryErr) throw primaryErr;
     throw new FeedHttpError(404, "feed ausente");
   }
 
