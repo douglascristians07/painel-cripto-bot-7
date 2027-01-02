@@ -216,11 +216,13 @@ const RULES: [string, string][] = [
   ["1. Sinais Águia", "Opera só os alertas FAST de 30 min do Águia Spread, compra (long) e venda (short)."],
   ["2. Uma por vez", "Apenas uma posição aberta; quando fecha, entra no próximo alerta novo."],
   ["3. Entrada", "A mercado logo que o alerta aparece. Alertas com mais de 10 min são ignorados."],
-  ["4. Margem e alavancagem", "Alavancagem mínima de 20x e até 50x (o máximo da moeda, limitado a 50x), margem cruzada, US$ 1 de margem por operação. Moedas abaixo de 20x ficam de fora."],
+  ["4. Margem e alavancagem", "Alavancagem mínima de 20x e até 50x, margem cruzada, 5% da banca de margem por operação. Moedas abaixo de 20x ficam de fora."],
   ["5. Stop e alvo na corretora", "Alvo +50% e stop -25% da margem, registrados na própria OKX."],
   ["6. Saídas", "Sai no alvo ou no stop."],
   ["7. Freio do dia", "Se o prejuízo do dia chegar a 30% da banca (saldo no início do dia), novas entradas congelam."],
   ["8. Somente leitura", "Este painel só acompanha a conta. Não envia ordens, não saca e não pede chave."],
+  ["9. Ciclo contínuo", "Entrada com 5% da banca, uma por vez. Atingiu o alvo ou o stop, fecha e abre outra no próximo alerta FAST de 30 min."],
+  ["10. Gain e stop", "Gain de 50% e stop loss de 25% sobre a margem."],
 ];
 
 function statusLabel(s: Snapshot["status"], at: number): string {
