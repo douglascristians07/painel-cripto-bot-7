@@ -20,7 +20,6 @@ export function OctopusLayer({
   const frontRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
-    if (!enabled) return;
     const canvas = canvasRef.current;
     const front = frontRef.current;
     if (!canvas || !front) return;
@@ -199,16 +198,17 @@ export function OctopusLayer({
     };
 
     draw();
+    const later = [120, 400, 1200].map((ms) => window.setTimeout(draw, ms));
     const onResize = () => draw();
     window.addEventListener("resize", onResize);
     window.addEventListener("scroll", onResize, { passive: true });
     return () => {
+      later.forEach((id) => window.clearTimeout(id));
       window.removeEventListener("resize", onResize);
       window.removeEventListener("scroll", onResize);
     };
   }, [enabled]);
 
-  if (!enabled) return null;
   return (
     <>
       <canvas ref={canvasRef} className="octo-canvas" aria-hidden="true" />
