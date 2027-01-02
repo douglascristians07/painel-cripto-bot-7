@@ -221,7 +221,7 @@ const RULES: [string, string][] = [
   ["6. Saídas", "Sai no alvo ou no stop."],
   ["7. Freio do dia", "Se o prejuízo do dia chegar a 30% da banca (saldo no início do dia), novas entradas congelam."],
   ["8. Somente leitura", "Este painel só acompanha a conta. Não envia ordens, não saca e não pede chave."],
-  ["9. Ciclo contínuo", "Entrada com 5% da banca, uma por vez. Atingiu o alvo ou o stop, fecha e abre outra no próximo alerta."],
+  ["9. Ciclo contínuo", "Até 3 operações ao mesmo tempo. Fechou uma (stop ou gain), abre outra no próximo alerta com 5% da banca após gain ou 2% após loss."],
   ["10. Gain e stop", "Gain de 50% e stop loss de 25% sobre a margem."],
   ["11. Margem após resultado", "Se deu gain, mantém entrada de 5% da banca; se deu loss, a próxima entrada é de 2%."],
   ["12. Filtro TradingView", "Só entra se o PST (Pivot SuperTrend), a SMA branca (8), a SMA amarela (21) e o volume confirmarem a direção do alerta. Os indicadores são lidos em 30 min nos alertas FAST e em 2 h nos pré-alertas. Senão, pula e espera o próximo."],
@@ -372,7 +372,9 @@ export default function App() {
     return null;
   })();
   const unreal = positions.reduce((s, p) => s + p.upnl, 0);
-  const marginUsed = snap?.marginUsed ?? positions.reduce((s, p) => s + p.marginUsed, 0);
+  const marginUsed = positions.reduce((s, p) => s + p.marginUsed, 0) || (snap?.marginUsed ?? 0);
+  const maxPositions = snap?.maxPositions && snap.maxPositions > 0 ? snap.maxPositions : 3;
+  const openCount = snap?.openCount != null ? snap.openCount : positions.length;
   const walletValue = snap?.equity ?? 0;
   const inPlay = walletValue > 0 ? (marginUsed / walletValue) * 100 : 0;
   const ringPct = Math.max(0, Math.min(100, inPlay));
@@ -415,11 +417,11 @@ export default function App() {
   const focusClass = (id: PanelId) => "card" + (focus === id ? " focus" : "");
 
   const filters = [
-    { code: "UMA", ok: positions.length <= 1 },
-    { code: "CRUZ", ok: !stopPos || stopPos.margin === "cross" },
-    { code: "ALAV", ok: !stopPos || stopPos.lev >= 20 },
-    { code: "STOP", ok: !stopPos || stopPos.stop != null },
-    { code: "ALVO", ok: !stopPos || stopPos.alvo != null },
+    { code: "3 POS", ok: openCount <= maxPositions },
+    { code: "CRUZ", ok: positions.every((p) => p.margin === "cross") },
+    { code: "ALAV", ok: positions.every((p) => p.lev >= 20) },
+    { code: "STOP", ok: positions.every((p) => p.stop != null) },
+    { code: "ALVO", ok: positions.every((p) => p.alvo != null) },
     { code: "FREIO", ok: !frozen },
   ];
   const filtersOk = filters.every((f) => f.ok);
@@ -525,7 +527,7 @@ export default function App() {
           <div className="stats">
             <div><span>acertos</span><b data-octo-num="acertos">{feedReady ? wins : "—"}<span style={{ color: "#A1AAB6", fontWeight: 600 }}>/{feedReady ? tradeCount : "—"}</span></b></div>
             <div><span>taxa</span><b data-octo-num="taxa">{feedReady && tradeCount ? winRate + "%" : "—"}</b></div>
-            <div><span>abertas</span><b data-octo-num="abertas">{feedReady ? positions.length : "—"}<span style={{ color: "#A1AAB6", fontWeight: 600 }}>/1</span></b></div>
+            <div><span>abertas</span><b data-octo-num="abertas">{feedReady ? openCount : "—"}<span style={{ color: "#A1AAB6", fontWeight: 600 }}>/{feedReady ? maxPositions : "—"}</span></b></div>
           </div>
         </div>
 
@@ -537,7 +539,7 @@ export default function App() {
             <div ref={setPanel("oport")} data-panel="oport" className={focusClass("oport")}>
               <div className="head">
                 <span className="title">Novas oportunidades</span>
-                <span className="sub">{watch.length} no radar · <b style={{ color: "#059669" }}>{positions.length} abertas</b></span>
+                <span className="sub">{watch.length} no radar · <b style={{ color: "#059669" }}>{openCount} abertas</b></span>
               </div>
               {(snap?.lastFilter || snap?.lastAlert) && (
                 <div style={{ marginBottom: 8 }}>
@@ -583,7 +585,7 @@ export default function App() {
             <div ref={setPanel("stop")} data-panel="stop" className={focusClass("stop")}>
               <div className="head">
                 <span className="title">Braço move o stop</span>
-                <span className="sub">{stopPos ? (stopPos.legacy ? "isolada · aberta" : "cruzada · aberta") : "sem posição"}</span>
+                <span className="sub">{positions.length ? openCount + "/" + maxPositions + " abertas" : "sem posição"}</span>
               </div>
               {stopPos ? (
                 <div className="stopgrid">
@@ -609,6 +611,22 @@ export default function App() {
                   </div>
                 </div>
               ) : <div className="empty">Nenhuma posição aberta agora.</div>}
+              {positions.length > 1 && (
+                <div className="stop-list">
+                  {positions.map((p, i) => (
+                    <button
+                      key={p.instId + ":" + p.entry}
+                      type="button"
+                      className={"stop-chip" + (stopPos && p.coin === stopPos.coin && p.entry === stopPos.entry ? " on" : "")}
+                      onClick={() => setStopIdx(i)}
+                    >
+                      <CoinBadge coin={p.coin} size={16} />
+                      <b>{p.coin}</b>
+                      <span style={{ color: p.upnl >= 0 ? "#10B981" : "#EF4444" }}>{signedUsd(p.upnl)}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
 
@@ -729,6 +747,9 @@ export default function App() {
                   <div style={{ minWidth: 0 }}>
                     <div className="mono" style={{ fontSize: 10, color: "var(--muted)" }}>Margem em uso</div>
                     <div style={{ fontSize: 21, fontWeight: 900 }}>{feedReady ? usd(marginUsed) : "—"}</div>
+                    <div className="mono" style={{ fontSize: 10, color: "var(--muted)", marginTop: 2 }}>
+                      {feedReady ? openCount + "/" + maxPositions + " posições" : "—"}
+                    </div>
                     <div className="mono" style={{ fontSize: 11, marginTop: 3 }}>
                       PNL aberto{" "}
                       <b style={{ color: unreal >= 0 ? "#10B981" : "#EF4444" }}>{feedReady ? signedUsd(unreal) : "—"}</b>

@@ -93,6 +93,8 @@ export type Snapshot = {
   lastResult: "gain" | "loss" | null;
   frozen: boolean;
   marginUsed: number | null;
+  maxPositions: number;
+  openCount: number;
   positions: Position[];
   closed: Closed[];
   trades: ClosedTrade[];
@@ -147,6 +149,8 @@ type FeedFile = {
   available_usdt?: number;
   day_start_equity?: number;
   frozen?: boolean;
+  max_positions?: number;
+  open_count?: number;
   positions?: FeedPosition[];
   trades?: FeedTrade[];
   equity_curve?: [string, number][];
@@ -242,6 +246,8 @@ function emptySnap(): Snapshot {
     lastResult: null,
     frozen: false,
     marginUsed: null,
+    maxPositions: 3,
+    openCount: 0,
     positions: [],
     closed: [],
     trades: [],
@@ -451,6 +457,14 @@ export class LiveFeed {
       lastResult: feed.last_result === "gain" || feed.last_result === "loss" ? feed.last_result : null,
       frozen: Boolean(feed.frozen),
       marginUsed: positions.reduce((s, p) => s + p.marginUsed, 0),
+      maxPositions: (() => {
+        const n = numOrNull(feed.max_positions);
+        return n != null && n > 0 ? n : 3;
+      })(),
+      openCount: (() => {
+        const n = numOrNull(feed.open_count);
+        return n != null && n >= 0 ? n : positions.length;
+      })(),
       positions,
       closed,
       trades: [...trades].sort((a, b) => b.t - a.t),
