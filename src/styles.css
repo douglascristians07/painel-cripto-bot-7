@@ -465,6 +465,94 @@ tr + tr td { border-top: 1px solid var(--line); }
 @media (min-width: 780px) {
   .layout-lista .deck, .layout-lista .topbar { max-width: 520px; }
 }
+@media (min-width: 1100px) {
+  .layout-lista,
+  .layout-painel { padding: 16px 20px 36px; }
+  .layout-lista .deck,
+  .layout-lista .topbar,
+  .layout-painel .deck,
+  .layout-painel .topbar {
+    max-width: none;
+    width: 100%;
+    margin: 0;
+  }
+  .layout-lista .card,
+  .layout-painel .card { padding: 16px; }
+  .layout-lista .title,
+  .layout-painel .title { font-size: 15px; }
+  .layout-lista .sub,
+  .layout-painel .sub { font-size: 12px; }
+  .layout-lista .balance,
+  .layout-painel .balance { font-size: 50px; }
+  .layout-lista .stats,
+  .layout-painel .stats { font-size: 14px; }
+  .layout-lista .kv,
+  .layout-painel .kv { font-size: 12.5px; }
+  .layout-lista table,
+  .layout-painel table { font-size: 13px; }
+  .layout-lista .hero,
+  .layout-painel .hero {
+    grid-template-columns: minmax(220px, 0.85fr) minmax(280px, 1.5fr) minmax(180px, 0.55fr);
+    padding: 18px 24px;
+  }
+  .layout-lista .row1,
+  .layout-painel .row1 {
+    grid-template-columns: minmax(320px, 0.92fr) minmax(380px, 1.18fr);
+    gap: 14px;
+    margin-top: 14px;
+  }
+  .layout-lista .mid,
+  .layout-painel .mid {
+    grid-template-columns: minmax(240px, 0.78fr) minmax(320px, 1.4fr) minmax(240px, 0.78fr);
+    gap: 14px;
+    margin-top: 14px;
+    align-items: stretch;
+  }
+  .layout-lista .bot,
+  .layout-painel .bot {
+    grid-template-columns: minmax(0, 1.35fr) minmax(280px, 0.9fr);
+    gap: 14px;
+    margin-top: 14px;
+  }
+  .layout-lista .arena,
+  .layout-painel .arena {
+    grid-column: auto;
+    order: 0;
+    min-height: 420px;
+  }
+  .layout-lista .stopgrid,
+  .layout-painel .stopgrid { grid-template-columns: minmax(0, 1fr) minmax(168px, 220px); }
+  .layout-lista .pos-cards { display: none; }
+  .layout-lista .desk-table { display: block; }
+  .layout-lista .rules,
+  .layout-painel .rules { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+  .layout-lista .col,
+  .layout-painel .col { gap: 14px; }
+}
+@media (min-width: 1600px) {
+  .layout-lista,
+  .layout-painel { padding: 18px 28px 40px; }
+  .layout-lista .card,
+  .layout-painel .card { padding: 18px; }
+  .layout-lista .title,
+  .layout-painel .title { font-size: 16px; }
+  .layout-lista .balance,
+  .layout-painel .balance { font-size: 58px; }
+  .layout-lista .stats,
+  .layout-painel .stats { font-size: 15px; }
+  .layout-lista .kv,
+  .layout-painel .kv { font-size: 13.5px; }
+  .layout-lista table,
+  .layout-painel table { font-size: 14px; }
+  .layout-lista th, .layout-lista td,
+  .layout-painel th, .layout-painel td { padding: 8px 12px; }
+  .layout-lista .arena,
+  .layout-painel .arena { min-height: 470px; }
+  .layout-lista .hero,
+  .layout-painel .hero { grid-template-columns: minmax(260px, 0.8fr) minmax(360px, 1.6fr) minmax(200px, 0.5fr); }
+  .layout-lista .mid,
+  .layout-painel .mid { grid-template-columns: minmax(280px, 0.72fr) minmax(400px, 1.5fr) minmax(280px, 0.72fr); }
+}
 @media (prefers-reduced-motion: reduce) {
   .stamp-word, .float-pnl, .dot { animation: none !important; }
 }
