@@ -213,13 +213,13 @@ function HeroChart({ pts, labels }: { pts: number[]; labels: string[] }) {
 }
 
 const RULES: [string, string][] = [
-  ["1. Moedas paradas", "Procura moedas numa faixa de acumulação de 16 dias."],
-  ["2. Baleias comprando", "Só olha moedas em que grandes compradores, a partir de US$ 25 mil, estão acumulando."],
-  ["3. Entrada no preço médio", "Entra somente no preço médio dessas baleias ou abaixo dele."],
-  ["4. Margem e alavancagem", "Usa a alavancagem máxima de cada moeda, até 40x, em margem cruzada, com cerca de US$ 2 de margem por operação e no máximo 15 posições."],
-  ["5. Stop e alvo na corretora", "O stop e o alvo ficam registrados na própria Hyperliquid."],
-  ["6. Saídas", "Sai se uma baleia cortar metade da posição, se a faixa romper para baixo, ou depois de 7 dias."],
-  ["7. Freio do dia", "Se o prejuízo do dia chegar a US$ 6, as novas entradas congelam."],
+  ["1. Sinais Águia", "Opera só os alertas FAST de 30 min do Águia Spread, compra (long) e venda (short)."],
+  ["2. Uma por vez", "Apenas uma posição aberta; quando fecha, entra no próximo alerta novo."],
+  ["3. Entrada", "A mercado logo que o alerta aparece. Alertas com mais de 10 min são ignorados."],
+  ["4. Margem e alavancagem", "Alavancagem mínima de 20x e até 50x (o máximo da moeda, limitado a 50x), margem cruzada, US$ 1 de margem por operação. Moedas abaixo de 20x ficam de fora."],
+  ["5. Stop e alvo na corretora", "Alvo +50% e stop -25% da margem, registrados na própria OKX."],
+  ["6. Saídas", "Sai no alvo ou no stop."],
+  ["7. Freio do dia", "Se o prejuízo do dia chegar a 30% da banca (saldo no início do dia), novas entradas congelam."],
   ["8. Somente leitura", "Este painel só acompanha a conta. Não envia ordens, não saca e não pede chave."],
 ];
 
@@ -789,7 +789,7 @@ export default function App() {
 
         <div className="card" style={{ marginTop: 12 }}>
           <div className="head">
-            <span className="title">Posições abertas na Hyperliquid</span>
+            <span className="title">Posições abertas na OKX</span>
             <span className="sub">{positions.length} abertas · aberto {signedUsd(unreal)}</span>
           </div>
           <div className="pos-cards">

@@ -1,4 +1,4 @@
-const CACHE = "cripto-bot-7-shell-v9";
+const CACHE = "cripto-bot-7-shell-v10";
 const BASE = "/painel-cripto-bot-7/";
 const SHELL = [BASE, BASE + "index.html", BASE + "manifest.webmanifest", BASE + "icons/icon-192.png", BASE + "icons/icon-512.png"];
 
