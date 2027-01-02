@@ -66,6 +66,9 @@ export type Snapshot = {
   equity: number | null;
   available: number | null;
   dayStart: number | null;
+  hasTradeStats: boolean;
+  nextMarginPct: number | null;
+  lastResult: "gain" | "loss" | null;
   frozen: boolean;
   marginUsed: number | null;
   positions: Position[];
@@ -134,6 +137,8 @@ type FeedFile = {
     net_usdt?: number;
   };
   last_alert?: { time?: string; pair?: string; side?: string } | null;
+  next_margin_pct?: number;
+  last_result?: "gain" | "loss" | null;
 };
 
 const FEED_API = "https://api.github.com/repos/douglascristians07/painel-cripto-bot-7/contents/feed.json?ref=feed";
@@ -191,6 +196,9 @@ function emptySnap(): Snapshot {
     equity: null,
     available: null,
     dayStart: null,
+    hasTradeStats: false,
+    nextMarginPct: null,
+    lastResult: null,
     frozen: false,
     marginUsed: null,
     positions: [],
@@ -370,6 +378,9 @@ export class LiveFeed {
       equity: numOrNull(feed.equity_usdt),
       available: numOrNull(feed.available_usdt),
       dayStart: numOrNull(feed.day_start_equity),
+      hasTradeStats: Array.isArray(feed.trades) && Boolean(feed.stats && typeof feed.stats === "object"),
+      nextMarginPct: numOrNull(feed.next_margin_pct),
+      lastResult: feed.last_result === "gain" || feed.last_result === "loss" ? feed.last_result : null,
       frozen: Boolean(feed.frozen),
       marginUsed: positions.reduce((s, p) => s + p.marginUsed, 0),
       positions,

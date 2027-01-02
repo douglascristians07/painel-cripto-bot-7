@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
-  BOT_START, brt, coinStyle, px, signedPct, signedUsd, usd,
+  BOT_START, brt, brtDayStart, coinStyle, px, signedPct, signedUsd, usd,
 } from "./format";
 import { LiveFeed, type Closed, type LiveEvent, type Position, type Snapshot } from "./live";
 import { OctopusLayer, type PanelId } from "./Octopus";
@@ -222,6 +222,7 @@ const RULES: [string, string][] = [
   ["8. Somente leitura", "Este painel só acompanha a conta. Não envia ordens, não saca e não pede chave."],
   ["9. Ciclo contínuo", "Entrada com 5% da banca, uma por vez. Atingiu o alvo ou o stop, fecha e abre outra no próximo alerta FAST de 30 min."],
   ["10. Gain e stop", "Gain de 50% e stop loss de 25% sobre a margem."],
+  ["11. Margem após resultado", "Se deu gain, mantém entrada de 5% da banca; se deu loss, a próxima entrada é de 2%."],
 ];
 
 function agoLabel(feedAt: number, now: number): string {
@@ -338,7 +339,16 @@ export default function App() {
   const stackClosed = useMemo(() => closed.filter((c) => c.t >= stackCut), [closed, stackCut]);
   const totalWon = stackClosed.filter((c) => c.pnl - c.fee > 0).reduce((s, c) => s + c.pnl - c.fee, 0);
   const totalLost = stackClosed.filter((c) => c.pnl - c.fee <= 0).reduce((s, c) => s + c.pnl - c.fee, 0);
-  const todayNet = snap?.equity != null && snap.dayStart != null ? snap.equity - snap.dayStart : null;
+  const todayNet = (() => {
+    if (!snap || snap.missing) return null;
+    if (snap.hasTradeStats) {
+      const start = brtDayStart(now);
+      const closedToday = (snap.trades ?? []).filter((t) => t.t >= start).reduce((s, t) => s + t.pnl, 0);
+      return closedToday + positions.reduce((s, p) => s + p.upnl, 0);
+    }
+    if (snap.equity != null && snap.dayStart != null) return snap.equity - snap.dayStart;
+    return null;
+  })();
   const unreal = positions.reduce((s, p) => s + p.upnl, 0);
   const marginUsed = snap?.marginUsed ?? positions.reduce((s, p) => s + p.marginUsed, 0);
   const walletValue = snap?.equity ?? 0;
@@ -658,6 +668,11 @@ export default function App() {
                     <div className="mono" style={{ fontSize: 10, color: "var(--muted)", marginTop: 2 }}>
                       carteira {feedReady && snap?.equity != null ? usd(snap.equity) : "—"}
                     </div>
+                    {snap?.nextMarginPct != null && (
+                      <div className="mono" style={{ fontSize: 11, color: "var(--ink)", marginTop: 3, fontWeight: 700 }}>
+                        próxima entrada: {snap.nextMarginPct}% da banca
+                      </div>
+                    )}
                     {lastTrade && (
                       <div className="mono" style={{ fontSize: 10, color: "var(--muted)", marginTop: 3 }}>
                         última saída {lastTrade.coin} · {signedUsd(lastTrade.pnl)}
