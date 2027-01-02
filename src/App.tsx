@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
-  BOT_START, brt, brtDayStart, coinStyle, px, signedPct, signedUsd, usd,
+  BOT_START, brt, brtDayStart, coinStyle, fmtK, px, signedPct, signedUsd, usd,
 } from "./format";
 import { LiveFeed, type Closed, type LiveEvent, type Position, type Snapshot } from "./live";
 import { OctopusLayer, type PanelId } from "./Octopus";
@@ -223,7 +223,14 @@ const RULES: [string, string][] = [
   ["9. Ciclo contínuo", "Entrada com 5% da banca, uma por vez. Atingiu o alvo ou o stop, fecha e abre outra no próximo alerta FAST de 30 min."],
   ["10. Gain e stop", "Gain de 50% e stop loss de 25% sobre a margem."],
   ["11. Margem após resultado", "Se deu gain, mantém entrada de 5% da banca; se deu loss, a próxima entrada é de 2%."],
+  ["12. Filtro TradingView (30 min)", "Só entra se o PST (Pivot SuperTrend), a SMA branca (8), a SMA amarela (21) e o volume confirmarem a direção do alerta. Senão, pula e espera o próximo."],
 ];
+
+function fmtVol(n: number): string {
+  if (n >= 1000) return fmtK(n).replace("$", "");
+  if (n >= 10) return n.toFixed(1);
+  return n.toFixed(2);
+}
 
 function agoLabel(feedAt: number, now: number): string {
   if (!feedAt) return "aguardando feed";
@@ -507,10 +514,29 @@ export default function App() {
                 <span className="title">Novas oportunidades</span>
                 <span className="sub">{watch.length} no radar · <b style={{ color: "#059669" }}>{positions.length} abertas</b></span>
               </div>
-              {snap?.lastAlert && (
-                <div className="mono" style={{ fontSize: 13, marginBottom: 8 }}>
-                  último alerta {snap.lastAlert.coin || snap.lastAlert.pair} · {snap.lastAlert.side || "—"}
-                  {snap.lastAlert.t ? " · " + brt(snap.lastAlert.t, true) : ""}
+              {(snap?.lastFilter || snap?.lastAlert) && (
+                <div style={{ marginBottom: 8 }}>
+                  <div className="mono" style={{ fontSize: 13, display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+                    <span>
+                      último alerta {(snap.lastFilter?.coin || snap.lastAlert?.coin || snap.lastFilter?.pair || snap.lastAlert?.pair || "—")}
+                      {" · "}
+                      {snap.lastFilter?.side || snap.lastAlert?.side || "—"}
+                      {(snap.lastFilter?.t || snap.lastAlert?.t) ? " · " + brt(snap.lastFilter?.t || snap.lastAlert?.t || 0, true) : ""}
+                    </span>
+                    {snap.lastFilter && (
+                      <span className="chip" style={{ background: snap.lastFilter.passed ? "#10B981" : "#EF4444" }}>
+                        {snap.lastFilter.passed ? "filtro ok" : "pulado: " + (snap.lastFilter.reason || "sem motivo")}
+                      </span>
+                    )}
+                  </div>
+                  {snap.lastFilter && (
+                    <div className="mono filter-inds">
+                      <span>PST {snap.lastFilter.pst == null ? "—" : px(snap.lastFilter.pst)}</span>
+                      <span>SMA8 {snap.lastFilter.sma8 == null ? "—" : px(snap.lastFilter.sma8)}</span>
+                      <span>SMA21 {snap.lastFilter.sma21 == null ? "—" : px(snap.lastFilter.sma21)}</span>
+                      <span>vol {snap.lastFilter.vol == null ? "—" : fmtVol(snap.lastFilter.vol)}{snap.lastFilter.volMa20 != null ? " / " + fmtVol(snap.lastFilter.volMa20) : ""}</span>
+                    </div>
+                  )}
                 </div>
               )}
               <div className="tiles">

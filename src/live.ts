@@ -46,6 +46,21 @@ export type LastAlert = {
   side: string;
 };
 
+export type LastFilter = {
+  t: number;
+  pair: string;
+  coin: string;
+  side: string;
+  passed: boolean;
+  pst: number | null;
+  close: number | null;
+  sma8: number | null;
+  sma21: number | null;
+  vol: number | null;
+  volMa20: number | null;
+  reason: string;
+};
+
 export type FeedStats = {
   trades: number;
   wins: number;
@@ -76,6 +91,7 @@ export type Snapshot = {
   trades: ClosedTrade[];
   watch: WatchCoin[];
   lastAlert: LastAlert | null;
+  lastFilter: LastFilter | null;
   stats: FeedStats | null;
   equityCurve: { t: number; equity: number }[];
   candles: Record<string, Ohlc[]>;
@@ -137,6 +153,19 @@ type FeedFile = {
     net_usdt?: number;
   };
   last_alert?: { time?: string; pair?: string; side?: string } | null;
+  last_filter?: {
+    time?: string;
+    pair?: string;
+    side?: string;
+    passed?: boolean;
+    pst?: number;
+    close?: number;
+    sma8?: number;
+    sma21?: number;
+    vol?: number;
+    vol_ma20?: number;
+    reason?: string;
+  } | null;
   next_margin_pct?: number;
   last_result?: "gain" | "loss" | null;
 };
@@ -206,6 +235,7 @@ function emptySnap(): Snapshot {
     trades: [],
     watch: [],
     lastAlert: null,
+    lastFilter: null,
     stats: null,
     equityCurve: [],
     candles: {},
@@ -362,6 +392,20 @@ export class LiveFeed {
       coin: coinFromInst(String(feed.last_alert.pair || "")),
       side: String(feed.last_alert.side || ""),
     } : null;
+    const filter = feed.last_filter && (feed.last_filter.pair || feed.last_filter.time || feed.last_filter.reason) ? {
+      t: parseTime(feed.last_filter.time),
+      pair: String(feed.last_filter.pair || ""),
+      coin: coinFromInst(String(feed.last_filter.pair || "")),
+      side: String(feed.last_filter.side || ""),
+      passed: Boolean(feed.last_filter.passed),
+      pst: numOrNull(feed.last_filter.pst),
+      close: numOrNull(feed.last_filter.close),
+      sma8: numOrNull(feed.last_filter.sma8),
+      sma21: numOrNull(feed.last_filter.sma21),
+      vol: numOrNull(feed.last_filter.vol),
+      volMa20: numOrNull(feed.last_filter.vol_ma20),
+      reason: String(feed.last_filter.reason || ""),
+    } : null;
     const feedAt = parseTime(feed.updated_at) || Date.now();
     const age = Date.now() - feedAt;
 
@@ -397,6 +441,7 @@ export class LiveFeed {
       closed,
       trades: [...trades].sort((a, b) => b.t - a.t),
       lastAlert: alert,
+      lastFilter: filter,
       stats,
       equityCurve: curve,
       error: null,
@@ -450,6 +495,7 @@ export class LiveFeed {
     const coins = new Map<string, string>();
     for (const p of this.snap.positions) coins.set(p.coin, p.instId);
     if (this.snap.lastAlert?.coin) coins.set(this.snap.lastAlert.coin, instFromCoin(this.snap.lastAlert.coin, this.snap.lastAlert.pair));
+    if (this.snap.lastFilter?.coin) coins.set(this.snap.lastFilter.coin, instFromCoin(this.snap.lastFilter.coin, this.snap.lastFilter.pair));
     for (const t of this.snap.trades.slice(0, 8)) coins.set(t.coin, instFromCoin(t.coin));
     if (!coins.size) return;
 
