@@ -4,6 +4,8 @@ export type Position = {
   coin: string;
   instId: string;
   szi: number;
+  side: "long" | "short" | "";
+  contracts: number;
   entry: number;
   mid: number;
   upnl: number;
@@ -486,6 +488,8 @@ export class LiveFeed {
       coin,
       instId,
       szi: side === "short" ? -Math.abs(contracts) : Math.abs(contracts),
+      side: side === "short" ? "short" : side === "long" ? "long" : "",
+      contracts: Math.abs(contracts),
       entry: num(p.entry),
       mid: num(p.mark) || num(p.entry),
       upnl: num(p.upl_usdt),

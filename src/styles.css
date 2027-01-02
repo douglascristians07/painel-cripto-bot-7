@@ -354,6 +354,23 @@ body {
 
 .charts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .chartlet { background: var(--tile); border-radius: 12px; padding: 6px 6px 8px; }
+.chart-bar { font-family: ui-monospace, monospace; font-size: 11px; font-weight: 800; color: var(--muted); margin: 0 2px 4px; }
+.coin-pick { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
+.coin-chip {
+  display: inline-flex; align-items: center; gap: 5px;
+  border: 1px solid var(--line); background: var(--tile); color: var(--ink);
+  border-radius: 999px; padding: 4px 8px; font-size: 12px; font-weight: 800; cursor: pointer;
+}
+.coin-chip.on { border-color: #2563EB; }
+.pnl-big { font-size: 32px; font-weight: 900; letter-spacing: -0.6px; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.pnl-rows { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.pnl-row {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px;
+  background: var(--tile); border-radius: 10px; padding: 7px 8px;
+}
+.pnl-coin { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.pnl-row .mono { font-size: 11px; color: var(--muted); }
+.pnl-row .pnl-val { margin-left: auto; font-size: 12px; font-weight: 800; }
 .lifts { display: grid; gap: 6px; align-items: end; position: relative; padding-top: 8px; grid-template-columns: repeat(auto-fit, minmax(54px, 1fr)) !important; }
 .lift {
   height: 96px;
@@ -472,6 +489,18 @@ tr + tr td { border-top: 1px solid var(--line); }
 .layout-lista .card, .layout-lista .hero { position: relative; z-index: 2; }
 .layout-lista .stopgrid { grid-template-columns: 1fr; }
 .layout-lista .charts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 779px) {
+  .charts, .layout-lista .charts, .layout-painel .charts { grid-template-columns: 1fr; }
+  .pnl-big { font-size: 28px; }
+  .layout-lista .row1,
+  .layout-painel .row1,
+  .layout-lista .mid,
+  .layout-painel .mid,
+  .layout-lista .bot,
+  .layout-painel .bot { grid-template-columns: 1fr; }
+  .layout-lista .arena,
+  .layout-painel .arena { grid-column: auto; }
+}
 
 .layout-painel .page,
 .layout-painel { padding: 14px 12px 32px; }

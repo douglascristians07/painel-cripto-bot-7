@@ -2,7 +2,11 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 import {
   BOT_START, brt, brtDayStart, coinStyle, displaySma, fmtK, px, signedPct, signedUsd, usd,
 } from "./format";
-import { LiveFeed, type Closed, type LiveEvent, type Position, type Snapshot } from "./live";
+import { LiveFeed, type Closed, type LiveEvent, type Ohlc, type Position, type Snapshot } from "./live";
+import {
+  fallbackCtVal, fetchCandles, fetchCtVal, fetchMark, formatPnlUsdt, instFromCoin,
+  pnlPctMargin, positionPnl, smaSeries,
+} from "./market";
 import { OctopusLayer, type PanelId } from "./Octopus";
 import { applyChrome, LAYOUT_KEY, POLVO_KEY, readLayout, readPolvo, readStackCut, readTheme, THEME_KEY, writePref, writeStackCut, type Layout, type Theme } from "./prefs";
 import { SettingsButton, SettingsPanel } from "./Settings";
@@ -45,13 +49,26 @@ function useCountUp(target: number | null, ms = 750): number | null {
   return v;
 }
 
+function smaPath(vals: (number | null)[], y: (v: number) => number, x: (i: number) => number): string {
+  let d = "";
+  let started = false;
+  vals.forEach((v, i) => {
+    if (v == null) { started = false; return; }
+    d += (started ? " L " : "M ") + x(i) + " " + y(v);
+    started = true;
+  });
+  return d;
+}
+
 function Candles({
-  ohlc, entry, stop, alvo, h = 112,
+  ohlc, entry, stop, alvo, sma8, sma21, h = 112,
 }: {
   ohlc: [number, number, number, number][];
   entry?: number;
   stop?: number | null;
   alvo?: number | null;
+  sma8?: (number | null)[];
+  sma21?: (number | null)[];
   h?: number;
 }) {
   if (!ohlc.length) return <div className="empty">Sem velas ainda</div>;
@@ -61,6 +78,8 @@ function Candles({
   if (entry !== undefined) vals.push(entry);
   if (stop != null) vals.push(stop);
   if (alvo != null) vals.push(alvo);
+  for (const v of sma8 ?? []) if (v != null) vals.push(v);
+  for (const v of sma21 ?? []) if (v != null) vals.push(v);
   let mn = Math.min(...vals);
   let mx = Math.max(...vals);
   if (mx - mn < 1e-12) { mx += 1; mn -= 1; }
@@ -68,8 +87,11 @@ function Candles({
   const padY = 8;
   const y = (v: number) => padY + (1 - (v - mn) / (mx - mn)) * (h - 2 * padY);
   const step = (w - 2 * padX) / Math.max(1, ohlc.length);
+  const xAt = (i: number) => padX + (i + 0.5) * step;
   const bw = Math.max(2.2, Math.min(6, step * 0.62));
   const last = ohlc[ohlc.length - 1];
+  const white = sma8 ? smaPath(sma8, y, xAt) : "";
+  const yellow = sma21 ? smaPath(sma21, y, xAt) : "";
   return (
     <svg data-octo-chart="candles" viewBox={"0 0 " + w + " " + h} width="100%" height={h} preserveAspectRatio="xMidYMid meet" style={{ display: "block" }}>
       <text x={padX} y={12} fontSize="11" fontFamily="ui-monospace, monospace" fill="var(--muted)">{mx >= 100 ? mx.toFixed(2) : mx.toFixed(4)}</text>
@@ -77,7 +99,7 @@ function Candles({
       {entry !== undefined && <line x1={padX} x2={w - padX} y1={y(entry)} y2={y(entry)} stroke="#94A3B8" strokeDasharray="3 3" />}
       {alvo != null && <line x1={padX} x2={w - padX} y1={y(alvo)} y2={y(alvo)} stroke="#10B981" strokeDasharray="4 3" strokeWidth="1.4" opacity="0.85" />}
       {ohlc.map((c, i) => {
-        const cx = padX + (i + 0.5) * step;
+        const cx = xAt(i);
         const up = c[3] >= c[0];
         const col = up ? "#10B981" : "#EF4444";
         const top = y(Math.max(c[0], c[3]));
@@ -89,6 +111,9 @@ function Candles({
           </g>
         );
       })}
+      {white && <path d={white} fill="none" stroke="#111827" strokeWidth="3.2" strokeLinejoin="round" strokeLinecap="round" opacity="0.35" />}
+      {white && <path d={white} fill="none" stroke="#FFFFFF" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" />}
+      {yellow && <path d={yellow} fill="none" stroke="#F5C518" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" />}
       {stop != null && (
         <g>
           <line x1={padX + (w - 2 * padX) * 0.35} x2={w - padX - 8} y1={y(stop)} y2={y(stop)} stroke="#2563EB" strokeWidth="2" strokeLinecap="round" />
@@ -267,8 +292,13 @@ export default function App() {
   const [painelFluid, setPainelFluid] = useState(() => readLayout() === "painel" && window.innerWidth >= 1056);
   const [stampIdx, setStampIdx] = useState(0);
   const [stopIdx, setStopIdx] = useState(0);
-  const [fastOffset, setFastOffset] = useState(0);
   const [floats, setFloats] = useState<{ id: number; text: string; good: boolean; dx: number }[]>([]);
+  const [chartCoin, setChartCoin] = useState("BTC");
+  const [marks, setMarks] = useState<Record<string, number>>({});
+  const [ctVals, setCtVals] = useState<Record<string, number>>({});
+  const ctRef = useRef<Record<string, number>>({});
+  const [markLive, setMarkLive] = useState(false);
+  const [chartBars, setChartBars] = useState<Record<"1m" | "5m" | "30m", Ohlc[]>>({ "1m": [], "5m": [], "30m": [] });
   const [slamKey, setSlamKey] = useState(0);
 
   const deckRef = useRef<HTMLDivElement | null>(null);
@@ -399,7 +429,6 @@ export default function App() {
     const id = window.setInterval(() => {
       i += 1;
       const p = panels[i % panels.length];
-      setFastOffset((o) => o + 1);
       if (p === "stop") setStopIdx((k) => k + 1);
       if (p === "carimbo" && closedRef.current.length) {
         setStampIdx((k) => (k + 1) % closedRef.current.length);
@@ -422,10 +451,87 @@ export default function App() {
   ];
   const filtersOk = filters.every((f) => f.ok);
 
-  const fastCoins = positions.length ? [0, 1, 2].map((i) => positions[(fastOffset + i) % positions.length]) : [];
   const stopPct = stopPos && stopPos.entry ? ((stopPos.mid - stopPos.entry) / stopPos.entry) * 100 * (stopPos.szi < 0 ? -1 : 1) : 0;
   const stopDistPct = stopPos && stopPos.stop !== null && stopPos.entry ? ((stopPos.stop - stopPos.entry) / stopPos.entry) * 100 : null;
   const filledBars = Math.round((ringPct / 100) * 10);
+
+  const openKey = positions.map((p) => p.instId).join(",");
+  useEffect(() => {
+    if (!positions.length) {
+      setChartCoin("BTC");
+      return;
+    }
+    setChartCoin((cur) => positions.some((p) => p.coin === cur) ? cur : positions[0].coin);
+  }, [openKey]);
+
+  useEffect(() => {
+    let alive = true;
+    const tick = async () => {
+      if (!positions.length) {
+        if (alive) setMarkLive(false);
+        return;
+      }
+      try {
+        const nextMarks: Record<string, number> = {};
+        const nextCt: Record<string, number> = {};
+        await Promise.all(positions.map(async (p) => {
+          const mark = await fetchMark(p.instId);
+          if (mark != null) nextMarks[p.instId] = mark;
+          const cached = ctRef.current[p.instId];
+          if (cached) nextCt[p.instId] = cached;
+          else {
+            const ct = await fetchCtVal(p.instId);
+            if (ct != null) {
+              ctRef.current[p.instId] = ct;
+              nextCt[p.instId] = ct;
+            }
+          }
+        }));
+        if (!alive) return;
+        if (Object.keys(nextMarks).length) {
+          setMarks((prev) => ({ ...prev, ...nextMarks }));
+          setMarkLive(true);
+        } else setMarkLive(false);
+        if (Object.keys(nextCt).length) setCtVals((prev) => ({ ...prev, ...nextCt }));
+      } catch {
+        if (alive) setMarkLive(false);
+      }
+    };
+    void tick();
+    const id = window.setInterval(() => { void tick(); }, 1500);
+    return () => { alive = false; window.clearInterval(id); };
+  }, [openKey]);
+
+  const chartPos = positions.find((p) => p.coin === chartCoin);
+  const chartInst = chartPos?.instId || instFromCoin(chartCoin || "BTC");
+  useEffect(() => {
+    let alive = true;
+    const tick = async () => {
+      try {
+        const [m1, m5, m30] = await Promise.all([
+          fetchCandles(chartInst, "1m"),
+          fetchCandles(chartInst, "5m"),
+          fetchCandles(chartInst, "30m"),
+        ]);
+        if (!alive) return;
+        setChartBars({ "1m": m1, "5m": m5, "30m": m30 });
+      } catch {
+        /* keep previous candles */
+      }
+    };
+    void tick();
+    const id = window.setInterval(() => { void tick(); }, 5000);
+    return () => { alive = false; window.clearInterval(id); };
+  }, [chartInst]);
+
+  const liveRows = positions.map((p) => {
+    const mark = marks[p.instId];
+    const ct = ctVals[p.instId] ?? fallbackCtVal(p);
+    const live = markLive && mark != null && ct != null;
+    const pnl = live ? positionPnl(p, mark, ct) : p.upnl;
+    return { p, pnl, pct: pnlPctMargin(pnl, p.marginUsed), live };
+  });
+  const liveTotal = liveRows.reduce((s, r) => s + r.pnl, 0);
 
   const stackBuckets = useMemo(() => {
     const map = new Map<string, { label: string; wins: Closed[]; losses: Closed[] }>();
@@ -667,6 +773,36 @@ export default function App() {
                 </div>
               </div>
 
+              <div data-panel="pnl" className={focusClass()}>
+                <div className="head">
+                  <span className="title">PNL</span>
+                  <span className="sub">{positions.length ? (markLive ? "ao vivo" : "feed") : "sem posição"}</span>
+                </div>
+                {!positions.length ? (
+                  <div className="empty">sem posição</div>
+                ) : (
+                  <>
+                    <div className="pnl-big" style={{ color: liveTotal >= 0 ? "#10B981" : "#EF4444" }}>
+                      {feedReady ? formatPnlUsdt(liveTotal) : "—"}
+                    </div>
+                    <div className="pnl-rows">
+                      {liveRows.map(({ p, pnl, pct }) => (
+                        <div key={p.instId + ":" + p.entry} className="pnl-row">
+                          <span className="pnl-coin">
+                            <CoinBadge coin={p.coin} size={18} />
+                            <b>{p.coin}</b>
+                          </span>
+                          <span className="mono">{(p.side || (p.szi < 0 ? "short" : "long"))} · {p.lev}x</span>
+                          <span className="mono pnl-val" style={{ color: pnl >= 0 ? "#10B981" : "#EF4444" }}>
+                            {formatPnlUsdt(pnl)}{pct == null ? "" : " · " + signedPct(pct)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
+
             </div>
 
             <div ref={arenaRef} className="arena">
@@ -779,21 +915,39 @@ export default function App() {
               <div ref={setPanel("graficos")} data-panel="graficos" className={focusClass()}>
                 <div className="head">
                   <span className="title">Gráficos rápidos</span>
-                  <span className="sub">velas 1m · {positions.length} abertas</span>
+                  <span className="sub">{chartCoin} · 1m / 5m / 30m</span>
+                </div>
+                <div className="coin-pick">
+                  {(positions.length ? positions : [{ coin: "BTC", instId: "BTC-USDT-SWAP" } as Position]).map((p) => (
+                    <button
+                      key={p.coin}
+                      type="button"
+                      className={"coin-chip" + (chartCoin === p.coin ? " on" : "")}
+                      onClick={() => setChartCoin(p.coin)}
+                    >
+                      <CoinBadge coin={p.coin} size={16} />
+                      <b>{p.coin}</b>
+                    </button>
+                  ))}
                 </div>
                 <div className="charts">
-                  {fastCoins.map((p, idx) => {
-                    const ch = p.entry ? ((p.mid - p.entry) / p.entry) * 100 * (p.szi < 0 ? -1 : 1) : 0;
+                  {(["1m", "5m", "30m"] as const).map((bar) => {
+                    const ohlc = chartBars[bar].slice(-40);
+                    const closes = chartBars[bar].map((c) => c[3]);
+                    const sma8 = smaSeries(closes, 8).slice(-40);
+                    const sma21 = smaSeries(closes, 21).slice(-40);
                     return (
-                      <div key={p.coin + "-" + idx} className="chartlet">
-                        <Candles ohlc={(snap?.candles[p.coin] ?? []).slice(-22)} entry={p.entry} h={86} />
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 6, gap: 4 }}>
-                          <span style={{ display: "flex", alignItems: "center", gap: 4, minWidth: 0 }}>
-                            <CoinBadge coin={p.coin} size={18} />
-                            <b style={{ fontSize: 11 }}>{p.coin}</b>
-                          </span>
-                          <span className="mono" style={{ fontWeight: 800, fontSize: 11.5, color: ch >= 0 ? "#10B981" : "#EF4444" }}>{signedPct(ch)}</span>
-                        </div>
+                      <div key={bar} className="chartlet">
+                        <div className="chart-bar">{bar}</div>
+                        <Candles
+                          ohlc={ohlc}
+                          entry={chartPos?.entry}
+                          stop={chartPos?.stop}
+                          alvo={chartPos?.alvo}
+                          sma8={sma8}
+                          sma21={sma21}
+                          h={108}
+                        />
                       </div>
                     );
                   })}
