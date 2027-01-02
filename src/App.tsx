@@ -357,6 +357,8 @@ export default function App() {
   const placarWins = placarTrades.filter((t) => t.pnl > 0).length;
   const placarLosses = placarTrades.filter((t) => t.pnl <= 0).length;
   const placarRate = placarTrades.length ? Math.round((placarWins / placarTrades.length) * 100) : 0;
+  const placarWinPct = placarTrades.length ? ((placarWins / placarTrades.length) * 100).toFixed(1) + "%" : "—";
+  const placarLossPct = placarTrades.length ? ((placarLosses / placarTrades.length) * 100).toFixed(1) + "%" : "—";
   const totalWon = stackClosed.filter((c) => c.pnl - c.fee > 0).reduce((s, c) => s + c.pnl - c.fee, 0);
   const totalLost = stackClosed.filter((c) => c.pnl - c.fee <= 0).reduce((s, c) => s + c.pnl - c.fee, 0);
   const todayNet = (() => {
@@ -645,8 +647,8 @@ export default function App() {
                 <div className="placar">
                   <div><span>Gains</span><b className="good">{feedReady ? placarGains : "—"}</b></div>
                   <div><span>Stops</span><b className="bad">{feedReady ? placarStops : "—"}</b></div>
-                  <div><span>Acertos</span><b className="good">{feedReady ? placarWins : "—"}</b></div>
-                  <div><span>Erros</span><b className="bad">{feedReady ? placarLosses : "—"}</b></div>
+                  <div><span>Acertos</span><b className="good">{feedReady ? placarWinPct : "—"}</b></div>
+                  <div><span>Erros</span><b className="bad">{feedReady ? placarLossPct : "—"}</b></div>
                   <div className="placar-rate"><span>Taxa</span><b>{feedReady && placarTrades.length ? placarRate + "%" : "—"}</b></div>
                 </div>
               </div>
