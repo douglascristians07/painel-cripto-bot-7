@@ -3,7 +3,7 @@ export type Layout = "lista" | "painel";
 
 export const THEME_KEY = "cripto-bot-7-theme";
 export const LAYOUT_KEY = "cripto-bot-7-layout";
-export const POLVO_KEY = "cripto-bot-7-polvo";
+export const POLVO_KEY = "cripto-bot-7-polvo-anim";
 export const STACK_CUT_KEY = "cripto-bot-7-stack-cut";
 export const STACK_CUT_DEFAULT = Date.parse("2027-01-01T21:08:00-03:00");
 
@@ -13,7 +13,7 @@ export function readPolvo(): boolean {
     if (v === "0") return false;
     if (v === "1") return true;
   } catch { /* ignore quota / private mode */ }
-  return false;
+  return true;
 }
 
 export function readTheme(): Theme {
