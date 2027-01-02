@@ -34,6 +34,7 @@ export function SettingsPanel({
   onTheme,
   onLayout,
   onPolvo,
+  onResetStacks,
   onClose,
 }: {
   theme: Theme;
@@ -42,6 +43,7 @@ export function SettingsPanel({
   onTheme: (t: Theme) => void;
   onLayout: (l: Layout) => void;
   onPolvo: (v: boolean) => void;
+  onResetStacks: () => void;
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDivElement | null>(null);
@@ -86,6 +88,18 @@ export function SettingsPanel({
           <button type="button" className={polvo ? "on" : ""} onClick={() => onPolvo(true)}>Ligado</button>
           <button type="button" className={!polvo ? "on" : ""} onClick={() => onPolvo(false)}>Desligado</button>
         </div>
+      </div>
+      <div className="settings-group">
+        <div className="settings-label">Pilhas de moedas</div>
+        <button
+          type="button"
+          className="settings-reset"
+          onClick={() => {
+            if (window.confirm("Zerar as pilhas de moedas? Ganhos, perdas e a contagem passam a valer só a partir de agora.")) onResetStacks();
+          }}
+        >
+          Zerar pilhas
+        </button>
       </div>
     </div>
   );

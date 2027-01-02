@@ -4,7 +4,7 @@ import {
 } from "./format";
 import { enrichClosed, LiveFeed, type Closed, type LiveEvent, type Position, type Snapshot } from "./live";
 import { OctopusLayer, type PanelId } from "./Octopus";
-import { applyChrome, LAYOUT_KEY, POLVO_KEY, readLayout, readPolvo, readTheme, THEME_KEY, writePref, type Layout, type Theme } from "./prefs";
+import { applyChrome, LAYOUT_KEY, POLVO_KEY, readLayout, readPolvo, readStackCut, readTheme, THEME_KEY, writePref, writeStackCut, type Layout, type Theme } from "./prefs";
 import { SettingsButton, SettingsPanel } from "./Settings";
 import { ClosedTradesSheet } from "./ClosedTrades";
 
@@ -237,6 +237,7 @@ export default function App() {
   const [theme, setTheme] = useState<Theme>(() => readTheme());
   const [layout, setLayout] = useState<Layout>(() => readLayout());
   const [polvo, setPolvo] = useState(() => readPolvo());
+  const [stackCut, setStackCut] = useState(() => readStackCut());
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [tradesOpen, setTradesOpen] = useState(false);
   const [painelScale, setPainelScale] = useState(1);
@@ -327,8 +328,9 @@ export default function App() {
   closedRef.current = [...closed].reverse();
   const wins = closed.filter((c) => c.pnl - c.fee > 0).length;
   const winRate = closed.length ? Math.round((wins / closed.length) * 100) : 0;
-  const totalWon = closed.filter((c) => c.pnl - c.fee > 0).reduce((s, c) => s + c.pnl - c.fee, 0);
-  const totalLost = closed.filter((c) => c.pnl - c.fee <= 0).reduce((s, c) => s + c.pnl - c.fee, 0);
+  const stackClosed = useMemo(() => closed.filter((c) => c.t >= stackCut), [closed, stackCut]);
+  const totalWon = stackClosed.filter((c) => c.pnl - c.fee > 0).reduce((s, c) => s + c.pnl - c.fee, 0);
+  const totalLost = stackClosed.filter((c) => c.pnl - c.fee <= 0).reduce((s, c) => s + c.pnl - c.fee, 0);
   const todayNet = fills.filter((f) => f.t >= brtDayStart(now)).reduce((s, f) => s + f.pnl - f.fee, 0);
   const unreal = positions.reduce((s, p) => s + p.upnl, 0);
   const marginUsed = snap?.marginUsed ?? positions.reduce((s, p) => s + p.marginUsed, 0);
@@ -413,7 +415,7 @@ export default function App() {
 
   const stackBuckets = useMemo(() => {
     const map = new Map<string, { label: string; wins: Closed[]; losses: Closed[] }>();
-    for (const c of closed) {
+    for (const c of stackClosed) {
       const label = brt(c.t).slice(0, 2) + "h";
       const day = brt(c.t, true).slice(0, 5);
       const key = day + " " + label;
@@ -422,7 +424,7 @@ export default function App() {
       map.set(key, cur);
     }
     return Array.from(map.values()).slice(-8);
-  }, [closed]);
+  }, [stackClosed]);
 
   const live = snap?.status ?? "conectando";
   const dotClass = "dot" + (live === "ao vivo" || live === "consulta" ? " on" : live === "atrasado" || live === "sem sinal" ? " bad" : "");
@@ -451,6 +453,11 @@ export default function App() {
               onTheme={setTheme}
               onLayout={setLayout}
               onPolvo={setPolvo}
+              onResetStacks={() => {
+                const next = Date.now();
+                writeStackCut(next);
+                setStackCut(next);
+              }}
               onClose={() => setSettingsOpen(false)}
             />
           )}
@@ -754,10 +761,10 @@ export default function App() {
             <div ref={setPanel("pilhas")} data-panel="pilhas" className={focusClass("pilhas")} style={{ display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
               <div className="head">
                 <span className="title">Pilhas de moedas</span>
-                <span className="sub">{closed.length} operações</span>
+                <span className="sub">{stackClosed.length} operações</span>
               </div>
               <div style={{ position: "relative" }}>
-                <div className="watermark">{closed.length}</div>
+                <div className="watermark">{stackClosed.length}</div>
                 <div className="stacks" style={{ gridTemplateColumns: "repeat(" + Math.max(1, stackBuckets.length) + ", minmax(0, 1fr))" }}>
                   {stackBuckets.map((b, idx) => (
                     <div key={idx} className={"bucket" + (idx === stackBuckets.length - 1 ? " now" : "")}>

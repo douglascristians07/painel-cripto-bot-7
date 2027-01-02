@@ -186,6 +186,17 @@ body {
 .settings-opts button.on, .sheet-filters button.on {
   background: #12171d; color: #fff; border-color: #12171d;
 }
+.settings-reset {
+  width: 100%;
+  border: 1px solid var(--line);
+  background: var(--tile);
+  color: var(--ink);
+  border-radius: 10px;
+  padding: 8px;
+  font-weight: 700;
+  font-size: 12px;
+  cursor: pointer;
+}
 
 .hero {
   display: grid;

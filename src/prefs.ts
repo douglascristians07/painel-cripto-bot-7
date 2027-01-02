@@ -4,6 +4,8 @@ export type Layout = "lista" | "painel";
 export const THEME_KEY = "cripto-bot-7-theme";
 export const LAYOUT_KEY = "cripto-bot-7-layout";
 export const POLVO_KEY = "cripto-bot-7-polvo";
+export const STACK_CUT_KEY = "cripto-bot-7-stack-cut";
+export const STACK_CUT_DEFAULT = Date.parse("2027-01-01T21:08:00-03:00");
 
 export function readPolvo(): boolean {
   try {
@@ -28,6 +30,18 @@ export function readLayout(): Layout {
     if (v === "painel" || v === "lista") return v;
   } catch { /* ignore quota / private mode */ }
   return "lista";
+}
+
+export function readStackCut(): number {
+  try {
+    const v = Number(localStorage.getItem(STACK_CUT_KEY));
+    if (Number.isFinite(v) && v >= STACK_CUT_DEFAULT) return v;
+  } catch { /* ignore quota / private mode */ }
+  return STACK_CUT_DEFAULT;
+}
+
+export function writeStackCut(ms: number) {
+  writePref(STACK_CUT_KEY, String(ms));
 }
 
 export function writePref(key: string, value: string) {
