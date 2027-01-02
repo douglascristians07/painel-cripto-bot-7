@@ -356,7 +356,7 @@ export default function App() {
   const watch = snap?.watch ?? [];
   const held = new Set(positions.map((p) => p.coin));
 
-  const balanceShown = useCountUp(snap ? (snap.spot ?? 0) : null);
+  const balanceShown = useCountUp(snap?.spot ?? 0);
   const todayShown = useCountUp(snap ? todayNet : null);
 
   useEffect(() => {
@@ -479,7 +479,7 @@ export default function App() {
       >
         <div className="card hero">
           <div>
-            <div className="balance" data-octo-num="saldo">{balanceShown == null ? (snap ? "$0.00" : "—") : usd(balanceShown)}</div>
+            <div className="balance" data-octo-num="saldo">{usd(balanceShown ?? 0)}</div>
             <div className="hero-meta">
               <span className="chip" style={{ background: todayNet >= 0 ? "#10B981" : "#EF4444" }}>{todayShown == null ? "—" : signedUsd(todayShown)}</span>
               <span className="mono" style={{ fontSize: 14, color: "var(--muted)" }}>hoje · aberto {snap ? signedUsd(unreal) : "—"}</span>

@@ -71,7 +71,7 @@ export function OctopusLayer({
     let boxes: Box[] = [];
     let coins: Box[] = [];
     let charts: Box[] = [];
-    let numbers: Box[] = [];
+    let arenaBox: Box | null = null;
     let lastMeasure = 0;
     let nextAct = 0;
     let actUntil = 0;
@@ -104,6 +104,11 @@ export function OctopusLayer({
         nextBoxes.push({ x: r.left, y: r.top, w: r.width, h: r.height, el: hero });
       }
       boxes = nextBoxes;
+      const arena = document.querySelector(".arena");
+      if (arena) {
+        const r = arena.getBoundingClientRect();
+        arenaBox = r.width > 40 ? { x: r.left, y: r.top, w: r.width, h: r.height, el: arena } : null;
+      } else arenaBox = null;
       coins = [...document.querySelectorAll("[data-octo-coin]")].slice(0, 24).map((el) => {
         const r = el.getBoundingClientRect();
         return { x: r.left, y: r.top, w: r.width, h: r.height, el };
@@ -112,10 +117,6 @@ export function OctopusLayer({
         const r = el.getBoundingClientRect();
         return { x: r.left, y: r.top, w: r.width, h: r.height, el };
       }).filter((b) => b.w > 20);
-      numbers = [...document.querySelectorAll("[data-octo-num]")].map((el) => {
-        const r = el.getBoundingClientRect();
-        return { x: r.left, y: r.top, w: r.width, h: r.height, el };
-      }).filter((b) => b.w > 8);
     };
 
     const fit = (el: HTMLCanvasElement, c: CanvasRenderingContext2D) => {
@@ -158,26 +159,31 @@ export function OctopusLayer({
 
     const homes = (t: number, w: number, h: number) => {
       const spots: Pt[] = [];
-      if (boxes.length) {
+      const gap = arenaBox && arenaBox.w > 80 ? arenaBox : null;
+      if (gap) {
+        const cx = gap.x + gap.w / 2;
+        const cy = gap.y + gap.h * 0.5;
         for (let i = 0; i < 8; i++) {
-          const b = boxes[i % boxes.length];
-          const side = i < 4 ? 0.12 : 0.88;
-          const cornerX = i % 2 === 0 ? w * 0.06 : w * 0.94;
-          const cornerY = i < 4 ? h * 0.12 : h * 0.9;
+          const a = -Math.PI * 0.92 + (i / 7) * Math.PI * 1.84;
+          const reachX = gap.w * (0.34 + (i % 3) * 0.05);
+          const reachY = gap.h * (0.28 + (i % 2) * 0.08);
           spots.push({
-            x: clamp(phone() ? cornerX * 0.35 + (b.x + b.w * side) * 0.65 : b.x + b.w * side, 16, w - 16),
-            y: clamp(phone() ? cornerY * 0.25 + (b.y + b.h * 0.5) * 0.75 : b.y + b.h * (0.35 + (i % 3) * 0.18), 16, h - 16),
+            x: clamp(cx + Math.cos(a) * reachX, gap.x + 16, gap.x + gap.w - 16),
+            y: clamp(cy + Math.sin(a) * reachY, gap.y + 14, Math.min(h - 16, gap.y + gap.h - 10)),
           });
         }
       } else {
         for (let i = 0; i < 8; i++) {
-          const a = -Math.PI + (i / 7) * Math.PI * 2;
-          spots.push({ x: w * 0.5 + Math.cos(a) * w * 0.42, y: h * 0.5 + Math.sin(a) * h * 0.38 });
+          const a = -Math.PI * 0.15 + (i / 7) * Math.PI * 1.3;
+          spots.push({
+            x: clamp(w * 0.5 + Math.cos(a) * w * 0.28, 16, w - 16),
+            y: clamp(h * 0.78 + Math.sin(a) * h * 0.08, 16, h - 16),
+          });
         }
       }
       return spots.map((p, i) => ({
-        x: p.x + Math.sin(t / 700 + i) * (phone() ? 6 : 10),
-        y: p.y + Math.cos(t / 860 + i * 1.3) * (phone() ? 5 : 8),
+        x: p.x + Math.sin(t / 700 + i) * (phone() ? 5 : 8),
+        y: p.y + Math.cos(t / 860 + i * 1.3) * (phone() ? 4 : 7),
       }));
     };
 
@@ -185,11 +191,11 @@ export function OctopusLayer({
       if (reduce || !onRef.current) return;
       if (t < nextAct) return;
       const light = phone();
-      nextAct = t + (light ? 2200 : 1400);
-      actUntil = t + (light ? 900 : 780);
+      nextAct = t + (light ? 3200 : 2600);
+      actUntil = t + (light ? 780 : 700);
       actor = (actor + 1) % 8;
       const arm = arms[actor];
-      const kind = actor % (light ? 3 : 5);
+      const kind = actor % 4;
       clearFx();
       fxOn = true;
 
@@ -221,7 +227,9 @@ export function OctopusLayer({
         }, 480);
       } else if (kind === 1 && boxes.length) {
         const card = boxes[actor % boxes.length];
-        arm.home = { x: card.x + card.w * 0.72, y: card.y + 18 };
+        const gap = arenaBox;
+        const towardGap = gap ? (card.x + card.w / 2 < gap.x + gap.w / 2 ? card.x + card.w - 8 : card.x + 8) : card.x + card.w * 0.5;
+        arm.home = { x: towardGap, y: card.y + Math.min(28, card.h * 0.2) };
         if (!light && card.el instanceof HTMLElement) {
           card.el.classList.add("octo-tilt");
           card.el.style.transform = "translate(" + (actor % 2 ? 6 : -6) + "px, 4px) rotate(" + (actor % 2 ? 1.4 : -1.4) + "deg)";
@@ -235,16 +243,12 @@ export function OctopusLayer({
           arm.home = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
           sw.classList.add("octo-press");
         }
-      } else if (kind === 3 && charts.length) {
+      } else if (charts.length) {
         const chart = charts[0];
-        const u = 0.25 + Math.random() * 0.6;
-        arm.home = { x: chart.x + chart.w * u, y: chart.y + chart.h * 0.45 };
+        const u = 0.35 + Math.random() * 0.3;
+        arm.home = { x: chart.x + chart.w * u, y: chart.y + chart.h - 6 };
         chartFocus = Math.round(u * 20);
         window.dispatchEvent(new CustomEvent("cb7-chart-focus", { detail: chartFocus }));
-      } else if (numbers.length) {
-        const n = numbers[actor % numbers.length];
-        arm.home = centerOf(n);
-        n.el.classList.add("octo-press");
       }
     };
 
@@ -276,20 +280,20 @@ export function OctopusLayer({
       const len = Math.hypot(dx, dy) || 1;
       const nx = -dy / len;
       const ny = dx / len;
-      const amp = phone() ? 16 : 28;
+      const amp = Math.min(phone() ? 22 : 48, Math.max(16, len * 0.13));
       const knots: Pt[] = [{ x: sx, y: sy }];
-      for (let i = 1; i <= 5; i++) {
-        const u = i / 6;
+      for (let i = 1; i <= 7; i++) {
+        const u = i / 8;
         const envelope = Math.sin(u * Math.PI);
-        const wave = Math.sin(u * Math.PI * 2.4 - t / 340 + phase) * amp * envelope;
-        const curl = u > 0.68 ? Math.sin(((u - 0.68) / 0.32) * Math.PI) * (phone() ? 10 : 18) * (phase > 2 ? 1 : -1) : 0;
+        const wave = Math.sin(u * Math.PI * 2.6 - t / 320 + phase) * amp * envelope;
+        const curl = u > 0.62 ? Math.sin(((u - 0.62) / 0.38) * Math.PI) * (phone() ? 14 : 26) * (phase > 2 ? 1 : -1) : 0;
         knots.push({
           x: sx + dx * u + nx * (wave + curl),
           y: sy + dy * u + ny * (wave + curl),
         });
       }
       knots.push({ x: tx, y: ty });
-      const curve = catmull(knots, phone() ? 5 : 7);
+      const curve = catmull(knots, phone() ? 6 : 8);
       const left: Pt[] = [];
       const right: Pt[] = [];
       const belly: Pt[] = [];
@@ -316,18 +320,33 @@ export function OctopusLayer({
       for (let i = right.length - 1; i >= 0; i--) ctx.lineTo(right[i].x, right[i].y);
       ctx.closePath();
       const dark = document.documentElement.dataset.theme === "dark";
-      ctx.fillStyle = dark ? "#3a4450" : "#141414";
+      ctx.fillStyle = "#121212";
       ctx.fill();
       ctx.shadowColor = "transparent";
-      ctx.strokeStyle = dark ? "rgba(255,255,255,0.28)" : "rgba(0,0,0,0.35)";
-      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = dark ? "rgba(255,255,255,0.42)" : "rgba(0,0,0,0.28)";
+      ctx.lineWidth = 1.2;
       ctx.stroke();
+      const underside: Pt[] = [];
+      const undersideInner: Pt[] = [];
+      for (let i = 0; i < curve.length; i++) {
+        const prev = curve[Math.max(0, i - 1)];
+        const next = curve[Math.min(curve.length - 1, i + 1)];
+        const ddx = next.x - prev.x;
+        const ddy = next.y - prev.y;
+        const L = Math.hypot(ddx, ddy) || 1;
+        const px = -ddy / L;
+        const py = ddx / L;
+        const u = i / Math.max(1, curve.length - 1);
+        const half = thick * Math.pow(1 - u, 0.85) * 0.5 + 0.7;
+        underside.push({ x: curve[i].x - px * half * 0.92, y: curve[i].y - py * half * 0.92 });
+        undersideInner.push({ x: curve[i].x - px * half * 0.28, y: curve[i].y - py * half * 0.28 });
+      }
       ctx.beginPath();
-      belly.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
-      ctx.strokeStyle = "#f4f0e6";
-      ctx.lineWidth = Math.max(1.6, thick * 0.28);
-      ctx.lineCap = "round";
-      ctx.stroke();
+      underside.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+      for (let i = undersideInner.length - 1; i >= 0; i--) ctx.lineTo(undersideInner[i].x, undersideInner[i].y);
+      ctx.closePath();
+      ctx.fillStyle = "#f7f3ea";
+      ctx.fill();
       for (let i = 3; i < belly.length - 2; i += phone() ? 4 : 3) {
         const p = belly[i];
         const u = i / Math.max(1, belly.length - 1);
@@ -426,12 +445,12 @@ export function OctopusLayer({
       const restHead = arena && arena.width > 40
         ? { x: arena.left + arena.width / 2, y: arena.top + arena.height * 0.48 }
         : { x: w / 2, y: h * 0.58 };
-      const acting = fxOn && performance.now() < actUntil;
-      const targetHead = acting
-        ? { x: lerp(restHead.x, arms[actor].home.x, 0.18), y: lerp(restHead.y, arms[actor].home.y, 0.12) }
+      const grabbing = fxOn && performance.now() < actUntil && !!arms[actor].hold;
+      const targetHead = grabbing
+        ? { x: lerp(restHead.x, arms[actor].home.x, 0.1), y: lerp(restHead.y, arms[actor].home.y, 0.08) }
         : restHead;
-      head.x = lerp(head.x, targetHead.x, acting ? 0.12 : 0.06);
-      head.y = lerp(head.y, targetHead.y, acting ? 0.12 : 0.06);
+      head.x = lerp(head.x, targetHead.x, grabbing ? 0.1 : 0.07);
+      head.y = lerp(head.y, targetHead.y, grabbing ? 0.1 : 0.07);
       const radius = clamp(h * 0.048, 26, 54);
       act(t);
       if (fxOn && t > actUntil) {
@@ -464,9 +483,9 @@ export function OctopusLayer({
         const ang = Math.atan2(arm.tip.y - bobY, arm.tip.x - head.x);
         const sx = head.x + Math.cos(ang) * radius * 0.72;
         const sy = bobY + Math.sin(ang) * radius * 0.55;
-        const active = acting && i === actor;
+        const active = grabbing && i === actor;
         ctx = active ? frontCtx : backCtx;
-        ctx.globalAlpha = active ? 0.96 : 0.9;
+        ctx.globalAlpha = active ? 0.62 : 0.92;
         drawTentacle(sx, sy, arm.tip.x, arm.tip.y, arm.phase, t, thick);
         ctx.globalAlpha = 1;
         if (arm.hold) {
