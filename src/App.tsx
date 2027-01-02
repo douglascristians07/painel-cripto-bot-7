@@ -212,7 +212,7 @@ function HeroChart({ pts, labels }: { pts: number[]; labels: string[] }) {
 }
 
 const RULES: [string, string][] = [
-  ["1. Sinais Águia", "Opera só os alertas FAST de 30 min do Águia Spread, compra (long) e venda (short)."],
+  ["1. Sinais Águia", "Opera os alertas FAST de 30 min e analisa também o gráfico dos pré-alertas de 2 horas, com preferência pelos de maior volume primeiro. Compra (long) e venda (short)."],
   ["2. Uma por vez", "Apenas uma posição aberta; quando fecha, entra no próximo alerta novo."],
   ["3. Entrada", "A mercado logo que o alerta aparece. Alertas com mais de 10 min são ignorados."],
   ["4. Margem e alavancagem", "Alavancagem mínima de 20x e até 50x, margem cruzada, 5% da banca de margem por operação. Moedas abaixo de 20x ficam de fora."],
@@ -220,11 +220,17 @@ const RULES: [string, string][] = [
   ["6. Saídas", "Sai no alvo ou no stop."],
   ["7. Freio do dia", "Se o prejuízo do dia chegar a 30% da banca (saldo no início do dia), novas entradas congelam."],
   ["8. Somente leitura", "Este painel só acompanha a conta. Não envia ordens, não saca e não pede chave."],
-  ["9. Ciclo contínuo", "Entrada com 5% da banca, uma por vez. Atingiu o alvo ou o stop, fecha e abre outra no próximo alerta FAST de 30 min."],
+  ["9. Ciclo contínuo", "Entrada com 5% da banca, uma por vez. Atingiu o alvo ou o stop, fecha e abre outra no próximo alerta."],
   ["10. Gain e stop", "Gain de 50% e stop loss de 25% sobre a margem."],
   ["11. Margem após resultado", "Se deu gain, mantém entrada de 5% da banca; se deu loss, a próxima entrada é de 2%."],
-  ["12. Filtro TradingView (30 min)", "Só entra se o PST (Pivot SuperTrend), a SMA branca (8), a SMA amarela (21) e o volume confirmarem a direção do alerta. Senão, pula e espera o próximo."],
+  ["12. Filtro TradingView", "Só entra se o PST (Pivot SuperTrend), a SMA branca (8), a SMA amarela (21) e o volume confirmarem a direção do alerta. Os indicadores são lidos em 30 min nos alertas FAST e em 2 h nos pré-alertas. Senão, pula e espera o próximo."],
 ];
+
+function sourceChip(source?: string): string {
+  if (source === "fast30") return "FAST 30m";
+  if (source === "pre2h") return "Pré 2h";
+  return "";
+}
 
 function fmtVol(n: number): string {
   if (n >= 1000) return fmtK(n).replace("$", "");
@@ -523,6 +529,9 @@ export default function App() {
                       {snap.lastFilter?.side || snap.lastAlert?.side || "—"}
                       {(snap.lastFilter?.t || snap.lastAlert?.t) ? " · " + brt(snap.lastFilter?.t || snap.lastAlert?.t || 0, true) : ""}
                     </span>
+                    {sourceChip(snap.lastFilter?.source || snap.lastAlert?.source) && (
+                      <span className="chip" style={{ background: "#2563EB" }}>{sourceChip(snap.lastFilter?.source || snap.lastAlert?.source)}</span>
+                    )}
                     {snap.lastFilter && (
                       <span className="chip" style={{ background: snap.lastFilter.passed ? "#10B981" : "#EF4444" }}>
                         {snap.lastFilter.passed ? "filtro ok" : "pulado: " + (snap.lastFilter.reason || "sem motivo")}

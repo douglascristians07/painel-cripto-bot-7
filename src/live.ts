@@ -39,11 +39,14 @@ export type WatchCoin = {
   changePct: number;
 };
 
+export type AlertSource = "fast30" | "pre2h" | "";
+
 export type LastAlert = {
   t: number;
   pair: string;
   coin: string;
   side: string;
+  source: AlertSource;
 };
 
 export type LastFilter = {
@@ -51,6 +54,7 @@ export type LastFilter = {
   pair: string;
   coin: string;
   side: string;
+  source: AlertSource;
   passed: boolean;
   pst: number | null;
   close: number | null;
@@ -152,11 +156,12 @@ type FeedFile = {
     loss_usdt?: number;
     net_usdt?: number;
   };
-  last_alert?: { time?: string; pair?: string; side?: string } | null;
+  last_alert?: { time?: string; pair?: string; side?: string; source?: string } | null;
   last_filter?: {
     time?: string;
     pair?: string;
     side?: string;
+    source?: string;
     passed?: boolean;
     pst?: number;
     close?: number;
@@ -186,6 +191,10 @@ function numOrNull(v: unknown): number | null {
   if (v == null || v === "") return null;
   const n = typeof v === "number" ? v : Number(v);
   return isFinite(n) ? n : null;
+}
+
+function alertSource(v: unknown): AlertSource {
+  return v === "pre2h" || v === "fast30" ? v : "";
 }
 
 function parseTime(v: unknown): number {
@@ -391,12 +400,14 @@ export class LiveFeed {
       pair: String(feed.last_alert.pair || ""),
       coin: coinFromInst(String(feed.last_alert.pair || "")),
       side: String(feed.last_alert.side || ""),
+      source: alertSource(feed.last_alert.source),
     } : null;
     const filter = feed.last_filter && (feed.last_filter.pair || feed.last_filter.time || feed.last_filter.reason) ? {
       t: parseTime(feed.last_filter.time),
       pair: String(feed.last_filter.pair || ""),
       coin: coinFromInst(String(feed.last_filter.pair || "")),
       side: String(feed.last_filter.side || ""),
+      source: alertSource(feed.last_filter.source),
       passed: Boolean(feed.last_filter.passed),
       pst: numOrNull(feed.last_filter.pst),
       close: numOrNull(feed.last_filter.close),
