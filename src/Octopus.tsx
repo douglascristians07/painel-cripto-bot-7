@@ -48,6 +48,7 @@ export function OctopusLayer({
   panelRefs: RefObject<Partial<Record<PanelId, HTMLDivElement | null>>>;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const frontRef = useRef<HTMLCanvasElement | null>(null);
   const posRef = useRef(positions);
   const watchRef = useRef(watchCoins);
   const onRef = useRef(enabled);
@@ -57,9 +58,12 @@ export function OctopusLayer({
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
+    const front = frontRef.current;
+    if (!canvas || !front) return;
+    const backCtx = canvas.getContext("2d");
+    const frontCtx = front.getContext("2d");
+    if (!backCtx || !frontCtx) return;
+    let ctx = backCtx;
 
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const phone = () => window.innerWidth < 780;
@@ -114,15 +118,22 @@ export function OctopusLayer({
       }).filter((b) => b.w > 8);
     };
 
-    const resize = () => {
+    const fit = (el: HTMLCanvasElement, c: CanvasRenderingContext2D) => {
       const dpr = Math.min(2, window.devicePixelRatio || 1);
       const w = window.innerWidth;
       const h = window.innerHeight;
-      canvas.width = Math.round(w * dpr);
-      canvas.height = Math.round(h * dpr);
-      canvas.style.width = w + "px";
-      canvas.style.height = h + "px";
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      el.width = Math.round(w * dpr);
+      el.height = Math.round(h * dpr);
+      el.style.width = w + "px";
+      el.style.height = h + "px";
+      c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+
+    const resize = () => {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      fit(canvas, backCtx);
+      fit(front, frontCtx);
       if (!sized) {
         head = { x: w / 2, y: h * 0.46 };
         arms.forEach((arm, i) => {
@@ -237,36 +248,64 @@ export function OctopusLayer({
       }
     };
 
+    const catmull = (pts: Pt[], samples: number) => {
+      const out: Pt[] = [];
+      if (pts.length < 2) return pts;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const p0 = pts[Math.max(0, i - 1)];
+        const p1 = pts[i];
+        const p2 = pts[i + 1];
+        const p3 = pts[Math.min(pts.length - 1, i + 2)];
+        for (let s = 0; s < samples; s++) {
+          const u = s / samples;
+          const u2 = u * u;
+          const u3 = u2 * u;
+          out.push({
+            x: 0.5 * ((2 * p1.x) + (-p0.x + p2.x) * u + (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * u2 + (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * u3),
+            y: 0.5 * ((2 * p1.y) + (-p0.y + p2.y) * u + (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * u2 + (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * u3),
+          });
+        }
+      }
+      out.push(pts[pts.length - 1]);
+      return out;
+    };
+
     const drawTentacle = (sx: number, sy: number, tx: number, ty: number, phase: number, t: number, thick: number) => {
       const dx = tx - sx;
       const dy = ty - sy;
       const len = Math.hypot(dx, dy) || 1;
       const nx = -dy / len;
       const ny = dx / len;
-      const wave = Math.sin(t / 420 + phase) * (phone() ? 16 : 28);
-      const curl = Math.sin(t / 640 + phase * 1.4) * (phone() ? 22 : 42);
-      const c1x = sx + dx * 0.32 + nx * (wave + curl * 0.4);
-      const c1y = sy + dy * 0.32 + ny * (wave + curl * 0.4);
-      const c2x = sx + dx * 0.7 - nx * (curl * 0.8);
-      const c2y = sy + dy * 0.7 - ny * (curl * 0.8);
-      const steps = phone() ? 16 : 26;
+      const amp = phone() ? 16 : 28;
+      const knots: Pt[] = [{ x: sx, y: sy }];
+      for (let i = 1; i <= 5; i++) {
+        const u = i / 6;
+        const envelope = Math.sin(u * Math.PI);
+        const wave = Math.sin(u * Math.PI * 2.4 - t / 340 + phase) * amp * envelope;
+        const curl = u > 0.68 ? Math.sin(((u - 0.68) / 0.32) * Math.PI) * (phone() ? 10 : 18) * (phase > 2 ? 1 : -1) : 0;
+        knots.push({
+          x: sx + dx * u + nx * (wave + curl),
+          y: sy + dy * u + ny * (wave + curl),
+        });
+      }
+      knots.push({ x: tx, y: ty });
+      const curve = catmull(knots, phone() ? 5 : 7);
       const left: Pt[] = [];
       const right: Pt[] = [];
-      const spine: Pt[] = [];
-      for (let i = 0; i <= steps; i++) {
-        const u = i / steps;
-        const inv = 1 - u;
-        const x = inv * inv * inv * sx + 3 * inv * inv * u * c1x + 3 * inv * u * u * c2x + u * u * u * tx;
-        const y = inv * inv * inv * sy + 3 * inv * inv * u * c1y + 3 * inv * u * u * c2y + u * u * u * ty;
-        const ddx = 3 * inv * inv * (c1x - sx) + 6 * inv * u * (c2x - c1x) + 3 * u * u * (tx - c2x);
-        const ddy = 3 * inv * inv * (c1y - sy) + 6 * inv * u * (c2y - c1y) + 3 * u * u * (ty - c2y);
+      const belly: Pt[] = [];
+      for (let i = 0; i < curve.length; i++) {
+        const prev = curve[Math.max(0, i - 1)];
+        const next = curve[Math.min(curve.length - 1, i + 1)];
+        const ddx = next.x - prev.x;
+        const ddy = next.y - prev.y;
         const L = Math.hypot(ddx, ddy) || 1;
         const px = -ddy / L;
         const py = ddx / L;
-        const half = thick * Math.pow(1 - u, 0.62) * 0.5 + 1.4;
-        left.push({ x: x + px * half, y: y + py * half });
-        right.push({ x: x - px * half, y: y - py * half });
-        spine.push({ x: x - px * half * 0.42, y: y - py * half * 0.42 });
+        const u = i / Math.max(1, curve.length - 1);
+        const half = thick * Math.pow(1 - u, 0.85) * 0.5 + 0.7;
+        left.push({ x: curve[i].x + px * half, y: curve[i].y + py * half });
+        right.push({ x: curve[i].x - px * half, y: curve[i].y - py * half });
+        belly.push({ x: curve[i].x - px * half * 0.55, y: curve[i].y - py * half * 0.55 });
       }
       ctx.save();
       ctx.shadowColor = "rgba(0,0,0,0.35)";
@@ -277,21 +316,21 @@ export function OctopusLayer({
       for (let i = right.length - 1; i >= 0; i--) ctx.lineTo(right[i].x, right[i].y);
       ctx.closePath();
       const dark = document.documentElement.dataset.theme === "dark";
-      ctx.fillStyle = dark ? "#2c333a" : "#141414";
+      ctx.fillStyle = dark ? "#3a4450" : "#141414";
       ctx.fill();
       ctx.shadowColor = "transparent";
       ctx.strokeStyle = dark ? "rgba(255,255,255,0.28)" : "rgba(0,0,0,0.35)";
       ctx.lineWidth = 1.4;
       ctx.stroke();
       ctx.beginPath();
-      spine.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+      belly.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
       ctx.strokeStyle = "#f4f0e6";
-      ctx.lineWidth = Math.max(2, thick * 0.13);
+      ctx.lineWidth = Math.max(1.6, thick * 0.28);
       ctx.lineCap = "round";
       ctx.stroke();
-      for (let i = 2; i < spine.length - 1; i += phone() ? 3 : 2) {
-        const p = spine[i];
-        const u = i / steps;
+      for (let i = 3; i < belly.length - 2; i += phone() ? 4 : 3) {
+        const p = belly[i];
+        const u = i / Math.max(1, belly.length - 1);
         const r = Math.max(1.3, thick * 0.13 * (1 - u * 0.55));
         ctx.beginPath();
         ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
@@ -373,7 +412,8 @@ export function OctopusLayer({
     const frame = (t: number) => {
       raf = requestAnimationFrame(frame);
       if (!onRef.current) {
-        ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+        backCtx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+        frontCtx.clearRect(0, 0, window.innerWidth, window.innerHeight);
         return;
       }
       if (t - lastMeasure > 280) {
@@ -382,10 +422,17 @@ export function OctopusLayer({
       }
       const w = window.innerWidth;
       const h = window.innerHeight;
-      const targetHead = { x: w / 2, y: h * (phone() ? 0.42 : 0.46) };
-      head.x = lerp(head.x, targetHead.x, 0.08);
-      head.y = lerp(head.y, targetHead.y, 0.08);
-      const radius = clamp(h * 0.05, 28, 62);
+      const arena = document.querySelector(".arena")?.getBoundingClientRect();
+      const restHead = arena && arena.width > 40
+        ? { x: arena.left + arena.width / 2, y: arena.top + arena.height * 0.48 }
+        : { x: w / 2, y: h * 0.58 };
+      const acting = fxOn && performance.now() < actUntil;
+      const targetHead = acting
+        ? { x: lerp(restHead.x, arms[actor].home.x, 0.18), y: lerp(restHead.y, arms[actor].home.y, 0.12) }
+        : restHead;
+      head.x = lerp(head.x, targetHead.x, acting ? 0.12 : 0.06);
+      head.y = lerp(head.y, targetHead.y, acting ? 0.12 : 0.06);
+      const radius = clamp(h * 0.048, 26, 54);
       act(t);
       if (fxOn && t > actUntil) {
         clearFx();
@@ -409,14 +456,19 @@ export function OctopusLayer({
         arm.tip.y = clamp(arm.tip.y, 8, h - 8);
       });
 
-      ctx.clearRect(0, 0, w, h);
-      const thick = phone() ? 18 : 34;
+      backCtx.clearRect(0, 0, w, h);
+      frontCtx.clearRect(0, 0, w, h);
+      const thick = Math.min(14, Math.max(8, w * 14 / 1920)) * (phone() ? 0.78 : 1);
       const bobY = head.y + (reduce ? 0 : Math.sin(t / 520) * 5);
-      arms.forEach((arm) => {
+      arms.forEach((arm, i) => {
         const ang = Math.atan2(arm.tip.y - bobY, arm.tip.x - head.x);
         const sx = head.x + Math.cos(ang) * radius * 0.72;
         const sy = bobY + Math.sin(ang) * radius * 0.55;
+        const active = acting && i === actor;
+        ctx = active ? frontCtx : backCtx;
+        ctx.globalAlpha = active ? 0.96 : 0.9;
         drawTentacle(sx, sy, arm.tip.x, arm.tip.y, arm.phase, t, thick);
+        ctx.globalAlpha = 1;
         if (arm.hold) {
           const [bg, fg, glyph] = coinStyle(arm.hold.coin);
           ctx.beginPath();
@@ -433,6 +485,7 @@ export function OctopusLayer({
           ctx.fillText(glyph, arm.tip.x, arm.tip.y + 0.5);
         }
       });
+      ctx = frontCtx;
       drawHead(head.x, head.y, radius, t);
 
       for (let i = tokens.length - 1; i >= 0; i--) {
@@ -460,5 +513,10 @@ export function OctopusLayer({
   }, [panelRefs]);
 
   if (!enabled) return null;
-  return <canvas ref={canvasRef} className="octo-canvas" aria-hidden="true" />;
+  return (
+    <>
+      <canvas ref={canvasRef} className="octo-canvas" aria-hidden="true" />
+      <canvas ref={frontRef} className="octo-canvas-front" aria-hidden="true" />
+    </>
+  );
 }

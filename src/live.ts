@@ -398,7 +398,7 @@ export class LiveFeed {
       this.readOrders(Array.isArray(oo) ? oo : []);
       const usdc = (spot.balances || []).find((b) => b.coin === "USDC");
       const positions = this.readPositions(ch.assetPositions || []);
-      const spotTotal = usdc ? num(usdc.total) : null;
+      const spotTotal = usdc ? num(usdc.total) : Array.isArray(spot.balances) ? 0 : null;
       this.touch({
         spot: spotTotal != null && spotTotal >= 0 ? spotTotal : this.snap.spot,
         hold: usdc ? num(usdc.hold) : this.snap.hold,
@@ -712,6 +712,8 @@ export class LiveFeed {
       if (usdc) {
         const total = num(usdc.total);
         if (total >= 0) this.touch({ spot: total, hold: num(usdc.hold) });
+      } else if (Array.isArray(spot.balances)) {
+        this.touch({ spot: 0, hold: 0 });
       }
       return;
     }
