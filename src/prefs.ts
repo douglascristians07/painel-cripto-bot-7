@@ -3,6 +3,16 @@ export type Layout = "lista" | "painel";
 
 export const THEME_KEY = "cripto-bot-7-theme";
 export const LAYOUT_KEY = "cripto-bot-7-layout";
+export const POLVO_KEY = "cripto-bot-7-polvo";
+
+export function readPolvo(): boolean {
+  try {
+    const v = localStorage.getItem(POLVO_KEY);
+    if (v === "0") return false;
+    if (v === "1") return true;
+  } catch { /* ignore quota / private mode */ }
+  return true;
+}
 
 export function readTheme(): Theme {
   try {

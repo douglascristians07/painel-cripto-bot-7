@@ -1,220 +1,464 @@
 import { useEffect, useRef, type RefObject } from "react";
-import { coinStyle, signedPct } from "./format";
+import { coinStyle } from "./format";
 import type { Position } from "./live";
 
 export type PanelId = "oport" | "stop" | "filtros" | "carimbo" | "baleias" | "aposta" | "graficos" | "pilhas";
 
-type ArmTarget = {
-  pid: PanelId;
-  coinIdx: number;
-  side: number;
-  slot: number;
+type Pt = { x: number; y: number };
+
+type Arm = {
+  tip: Pt;
+  vel: Pt;
+  home: Pt;
+  phase: number;
+  hold: null | { coin: string; until: number };
 };
 
-const TARGETS: ArmTarget[] = [
-  { pid: "oport", coinIdx: 0, side: -1, slot: 0 },
-  { pid: "stop", coinIdx: 1, side: 1, slot: 0 },
-  { pid: "filtros", coinIdx: 1, side: -1, slot: 1 },
-  { pid: "carimbo", coinIdx: 2, side: 1, slot: 1 },
-  { pid: "baleias", coinIdx: 0, side: -1, slot: 2 },
-  { pid: "aposta", coinIdx: 3, side: 1, slot: 2 },
-  { pid: "graficos", coinIdx: 5, side: -1, slot: 3 },
-  { pid: "pilhas", coinIdx: 4, side: 1, slot: 3 },
-];
+type Token = {
+  coin: string;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  born: number;
+  life: number;
+};
+
+type Box = { x: number; y: number; w: number; h: number; el: Element };
+
+const PANELS: PanelId[] = ["oport", "stop", "filtros", "carimbo", "baleias", "aposta", "graficos", "pilhas"];
 
 function clamp(n: number, min: number, max: number) {
   return Math.max(min, Math.min(max, n));
 }
 
-function buildTentacle(
-  sx: number, sy: number, c1x: number, c1y: number, c2x: number, c2y: number, tx: number, ty: number,
-  wStart: number, wEnd: number, steps = 18,
-) {
-  const left: [number, number][] = [];
-  const right: [number, number][] = [];
-  const spine: string[] = [];
-  const cups: { x: number; y: number; r: number }[] = [];
-  let mid: [number, number] = [(sx + tx) / 2, (sy + ty) / 2];
-  for (let i = 0; i <= steps; i++) {
-    const u = i / steps;
-    const inv = 1 - u;
-    const x = inv * inv * inv * sx + 3 * inv * inv * u * c1x + 3 * inv * u * u * c2x + u * u * u * tx;
-    const y = inv * inv * inv * sy + 3 * inv * inv * u * c1y + 3 * inv * u * u * c2y + u * u * u * ty;
-    if (i === Math.round(steps * 0.52)) mid = [x, y];
-    const dx = 3 * inv * inv * (c1x - sx) + 6 * inv * u * (c2x - c1x) + 3 * u * u * (tx - c2x);
-    const dy = 3 * inv * inv * (c1y - sy) + 6 * inv * u * (c2y - c1y) + 3 * u * u * (ty - c2y);
-    const len = Math.hypot(dx, dy) || 1;
-    const nx = -dy / len;
-    const ny = dx / len;
-    const half = (wStart * Math.pow(1 - u, 1.05) + wEnd * u) * 0.5;
-    left.push([x + nx * half, y + ny * half]);
-    right.push([x - nx * half, y - ny * half]);
-    spine.push((i ? "L" : "M") + (x + nx * half * 0.42).toFixed(1) + " " + (y + ny * half * 0.42).toFixed(1));
-    if (i >= 2 && i <= steps - 2 && i % 2 === 0) {
-      cups.push({ x: x - nx * half * 0.34, y: y - ny * half * 0.34, r: Math.max(1.2, half * 0.35) });
-    }
-  }
-  const ribbon = left.concat(right.reverse()).map((p, idx) => (idx ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1)).join(" ") + " Z";
-  return { ribbon, spine: spine.join(" "), cups, mid };
+function lerp(a: number, b: number, t: number) {
+  return a + (b - a) * t;
 }
 
 export function OctopusLayer({
-  arenaRef,
+  enabled,
   positions,
-  focus,
-  wide,
+  watchCoins,
+  panelRefs,
 }: {
-  arenaRef: RefObject<HTMLDivElement | null>;
+  enabled: boolean;
   positions: Position[];
-  focus: PanelId;
-  wide: boolean;
+  watchCoins: string[];
+  panelRefs: RefObject<Partial<Record<PanelId, HTMLDivElement | null>>>;
 }) {
-  const svgRef = useRef<SVGSVGElement | null>(null);
-  const focusRef = useRef(focus);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const posRef = useRef(positions);
-  const wideRef = useRef(wide);
-  focusRef.current = focus;
+  const watchRef = useRef(watchCoins);
+  const onRef = useRef(enabled);
   posRef.current = positions;
-  wideRef.current = wide;
+  watchRef.current = watchCoins;
+  onRef.current = enabled;
 
   useEffect(() => {
-    let raf = 0;
-    let last = 0;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const draw = (t: number) => {
-      const svg = svgRef.current;
-      const arena = arenaRef.current;
-      if (!svg || !arena) return;
-      const w = arena.offsetWidth;
-      const h = arena.offsetHeight;
-      if (w < 40 || h < 40) return;
-      const wideNow = wideRef.current;
-      const cx = w / 2;
-      const cy = h / 2;
-      const padX = wideNow ? 14 : 12;
-      const padY = wideNow ? 18 : 16;
-      const bodyR = Math.max(20, Math.min(w, h) * (wideNow ? 0.116 : 0.105));
-      svg.setAttribute("width", String(w));
-      svg.setAttribute("height", String(h));
-      svg.setAttribute("viewBox", "0 0 " + w + " " + h);
+    const phone = () => window.innerWidth < 780;
+    let raf = 0;
+    let boxes: Box[] = [];
+    let coins: Box[] = [];
+    let charts: Box[] = [];
+    let numbers: Box[] = [];
+    let lastMeasure = 0;
+    let nextAct = 0;
+    let actUntil = 0;
+    let actor = 0;
+    let chartFocus = -1;
+    let fxOn = false;
+    const tokens: Token[] = [];
+    const arms: Arm[] = Array.from({ length: 8 }, (_, i) => ({
+      tip: { x: 0, y: 0 },
+      vel: { x: 0, y: 0 },
+      home: { x: 0, y: 0 },
+      phase: i * 0.8,
+      hold: null,
+    }));
+    let head = { x: 0, y: 0 };
+    let sized = false;
 
-      const arms = TARGETS.map((tg, k) => {
-        const active = focusRef.current === tg.pid;
-        const sway = Math.sin(t / 1150 + k * 0.95) * 6;
-        const sway2 = Math.cos(t / 1450 + k * 1.2) * 4;
-        const lane = padY + ((tg.slot + 0.5) / 4) * (h - 2 * padY);
-        const reach = tg.slot === 0 || tg.slot === 3 ? 0.9 : 1;
-        const edge = tg.side < 0 ? padX + (1 - reach) * w * 0.04 : w - padX - (1 - reach) * w * 0.04;
-        const tx = clamp(edge + sway * 0.4, padX, w - padX);
-        const ty = clamp(lane + sway2, padY, h - padY);
-        const ang = Math.atan2(ty - cy, tx - cx);
-        const sx = cx + Math.cos(ang) * bodyR * 0.7;
-        const sy = cy + Math.sin(ang) * bodyR * 0.62 + bodyR * 0.16;
-        const dx = tx - sx;
-        const dy = ty - sy;
-        const len = Math.hypot(dx, dy) || 1;
-        const nx = -dy / len;
-        const ny = dx / len;
-        const wave = Math.sin(t / 980 + k * 1.35) * (wideNow ? 16 : 12);
-        const curl = (wideNow ? 38 : 26) + Math.sin(t / 1300 + k * 0.7) * 8;
-        const b1 = tg.side * curl + wave;
-        const b2 = -tg.side * curl * 0.85 - wave * 0.6;
-        const geo = buildTentacle(
-          sx, sy,
-          clamp(sx + dx * 0.26 + nx * b1, 6, w - 6), clamp(sy + dy * 0.22 + ny * b1, 6, h - 6),
-          clamp(sx + dx * 0.7 + nx * b2, 6, w - 6), clamp(sy + dy * 0.74 + ny * b2, 6, h - 6),
-          tx, ty, wideNow ? 10.2 : 8.4, 1.5, wideNow ? 26 : 20,
-        );
-        const pos = posRef.current.length ? posRef.current[tg.coinIdx % posRef.current.length] : null;
-        return { tg, active, geo, pos, tx, ty };
-      });
-
-      const parts: string[] = [];
-      parts.push(`<circle cx="${cx}" cy="${cy}" r="${(bodyR * 1.7).toFixed(1)}" fill="none" stroke="rgba(45,168,200,0.18)" stroke-width="1.4"/>`);
-      parts.push(`<circle cx="${cx}" cy="${cy}" r="${(bodyR * 2.25).toFixed(1)}" fill="none" stroke="rgba(45,168,200,0.1)" stroke-width="1.1" stroke-dasharray="8 7"/>`);
-      arms.forEach((a, idx) => {
-        const tone = a.pos ? (a.pos.upnl > 0.005 ? "good" : a.pos.upnl < -0.005 ? "bad" : "neutral") : "neutral";
-        const glow = tone === "good" ? "#10B981" : tone === "bad" ? "#EF4444" : "#22D3EE";
-        const cup = tone === "good" ? "#6EE7B7" : tone === "bad" ? "#FCA5A5" : "#94A3B8";
-        parts.push(`<g filter="url(#octoShadow)">`);
-        parts.push(`<path d="${a.geo.ribbon}" fill="#12181E" stroke="#070A0D" stroke-width="0.7"/>`);
-        parts.push(`<path d="${a.geo.ribbon}" fill="${glow}" opacity="${a.active ? 0.28 : 0.14}"/>`);
-        parts.push(`<path d="${a.geo.spine}" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="1.15" stroke-linecap="round"/>`);
-        for (const c of a.geo.cups) {
-          parts.push(`<circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="${c.r.toFixed(1)}" fill="#0A0F14" stroke="${cup}" stroke-width="0.9" opacity="0.9"/>`);
-        }
-        if (a.active) parts.push(`<circle cx="${a.tx.toFixed(1)}" cy="${a.ty.toFixed(1)}" r="4" fill="#22D3EE" stroke="#fff" stroke-width="1.3"/>`);
-        if (a.pos && idx < 6) {
-          const [bg, fg, glyph] = coinStyle(a.pos.coin);
-          const pct = a.pos.entry ? ((a.pos.mid - a.pos.entry) / a.pos.entry) * 100 * (a.pos.szi < 0 ? -1 : 1) : 0;
-          const good = a.pos.upnl >= 0;
-          const badgeW = 62;
-          const bx = clamp(a.geo.mid[0], 16, w - badgeW);
-          const by = clamp(a.geo.mid[1], 16, h - 16);
-          parts.push(`<g transform="translate(${bx.toFixed(1)},${by.toFixed(1)})">`);
-          parts.push(`<circle r="12" fill="${bg}" stroke="#fff" stroke-width="2.2"/>`);
-          parts.push(`<text y="4" text-anchor="middle" font-size="11" font-weight="800" fill="${fg}">${glyph}</text>`);
-          parts.push(`<rect x="13" y="-11" width="46" height="17" rx="5" fill="${good ? "#10B981" : "#EF4444"}"/>`);
-          parts.push(`<text x="36" y="1" text-anchor="middle" font-size="9.5" font-weight="800" fill="#fff" font-family="ui-monospace, monospace">${signedPct(pct)}</text>`);
-          parts.push(`</g>`);
-        }
-        parts.push(`</g>`);
-      });
-      parts.push(`<g transform="translate(${cx.toFixed(1)},${cy.toFixed(1)})" filter="url(#octoShadow)">`);
-      parts.push(`<ellipse cx="0" cy="${(bodyR * 0.38).toFixed(1)}" rx="${(bodyR * 0.78).toFixed(1)}" ry="${(bodyR * 0.52).toFixed(1)}" fill="#0A0E12"/>`);
-      parts.push(`<ellipse cx="0" cy="${(-bodyR * 0.04).toFixed(1)}" rx="${bodyR.toFixed(1)}" ry="${(bodyR * 1.04).toFixed(1)}" fill="url(#octoSphere)"/>`);
-      parts.push(`<ellipse cx="0" cy="${(-bodyR * 0.04).toFixed(1)}" rx="${bodyR.toFixed(1)}" ry="${(bodyR * 1.04).toFixed(1)}" fill="url(#octoRim)"/>`);
-      parts.push(`<ellipse cx="${(-bodyR * 0.32).toFixed(1)}" cy="${(-bodyR * 0.42).toFixed(1)}" rx="${(bodyR * 0.28).toFixed(1)}" ry="${(bodyR * 0.14).toFixed(1)}" transform="rotate(-28)" fill="rgba(255,255,255,0.46)"/>`);
-      parts.push(`<ellipse cx="${(-bodyR * 0.18).toFixed(1)}" cy="${(-bodyR * 0.5).toFixed(1)}" rx="${(bodyR * 0.1).toFixed(1)}" ry="${(bodyR * 0.05).toFixed(1)}" transform="rotate(-28)" fill="rgba(255,255,255,0.28)"/>`);
-      parts.push(`<g transform="rotate(-18)" filter="url(#eyeGlow)">`);
-      parts.push(`<ellipse cx="${(-bodyR * 0.22).toFixed(1)}" cy="${(bodyR * 0.02).toFixed(1)}" rx="${(bodyR * 0.13).toFixed(1)}" ry="${(bodyR * 0.28).toFixed(1)}" fill="#fff"/>`);
-      parts.push(`<ellipse cx="${(bodyR * 0.22).toFixed(1)}" cy="${(bodyR * 0.02).toFixed(1)}" rx="${(bodyR * 0.13).toFixed(1)}" ry="${(bodyR * 0.28).toFixed(1)}" fill="#fff"/>`);
-      parts.push(`</g></g>`);
-      const layer = svg.querySelector("#octo-live");
-      if (layer) layer.innerHTML = parts.join("");
-    };
-
-    const loop = (t: number) => {
-      if (t - last >= (reduce ? 240 : 48)) {
-        last = t;
-        draw(t);
+    const measure = () => {
+      const nextBoxes: Box[] = [];
+      for (const id of PANELS) {
+        const el = panelRefs.current?.[id];
+        if (!el) continue;
+        const r = el.getBoundingClientRect();
+        if (r.width < 8 || r.height < 8) continue;
+        nextBoxes.push({ x: r.left, y: r.top, w: r.width, h: r.height, el });
       }
-      raf = requestAnimationFrame(loop);
+      const hero = document.querySelector(".hero");
+      if (hero) {
+        const r = hero.getBoundingClientRect();
+        nextBoxes.push({ x: r.left, y: r.top, w: r.width, h: r.height, el: hero });
+      }
+      boxes = nextBoxes;
+      coins = [...document.querySelectorAll("[data-octo-coin]")].slice(0, 24).map((el) => {
+        const r = el.getBoundingClientRect();
+        return { x: r.left, y: r.top, w: r.width, h: r.height, el };
+      }).filter((b) => b.w > 4 && b.y > -20 && b.y < window.innerHeight + 20);
+      charts = [...document.querySelectorAll("[data-octo-chart]")].map((el) => {
+        const r = el.getBoundingClientRect();
+        return { x: r.left, y: r.top, w: r.width, h: r.height, el };
+      }).filter((b) => b.w > 20);
+      numbers = [...document.querySelectorAll("[data-octo-num]")].map((el) => {
+        const r = el.getBoundingClientRect();
+        return { x: r.left, y: r.top, w: r.width, h: r.height, el };
+      }).filter((b) => b.w > 8);
     };
-    raf = requestAnimationFrame(loop);
-    const onResize = () => draw(performance.now());
+
+    const resize = () => {
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+      canvas.style.width = w + "px";
+      canvas.style.height = h + "px";
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (!sized) {
+        head = { x: w / 2, y: h * 0.46 };
+        arms.forEach((arm, i) => {
+          const a = -Math.PI * 0.85 + (i / 7) * Math.PI * 1.7;
+          arm.tip = { x: head.x + Math.cos(a) * w * 0.28, y: head.y + Math.sin(a) * h * 0.28 };
+          arm.home = { ...arm.tip };
+        });
+        sized = true;
+      }
+    };
+
+    const centerOf = (b: Box) => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
+
+    const clearFx = () => {
+      document.querySelectorAll(".octo-press, .octo-tilt").forEach((el) => {
+        el.classList.remove("octo-press", "octo-tilt");
+        if (el instanceof HTMLElement) el.style.transform = "";
+      });
+      window.dispatchEvent(new CustomEvent("cb7-chart-focus", { detail: -1 }));
+      chartFocus = -1;
+    };
+
+    const homes = (t: number, w: number, h: number) => {
+      const spots: Pt[] = [];
+      if (boxes.length) {
+        for (let i = 0; i < 8; i++) {
+          const b = boxes[i % boxes.length];
+          const side = i < 4 ? 0.12 : 0.88;
+          const cornerX = i % 2 === 0 ? w * 0.06 : w * 0.94;
+          const cornerY = i < 4 ? h * 0.12 : h * 0.9;
+          spots.push({
+            x: clamp(phone() ? cornerX * 0.35 + (b.x + b.w * side) * 0.65 : b.x + b.w * side, 16, w - 16),
+            y: clamp(phone() ? cornerY * 0.25 + (b.y + b.h * 0.5) * 0.75 : b.y + b.h * (0.35 + (i % 3) * 0.18), 16, h - 16),
+          });
+        }
+      } else {
+        for (let i = 0; i < 8; i++) {
+          const a = -Math.PI + (i / 7) * Math.PI * 2;
+          spots.push({ x: w * 0.5 + Math.cos(a) * w * 0.42, y: h * 0.5 + Math.sin(a) * h * 0.38 });
+        }
+      }
+      return spots.map((p, i) => ({
+        x: p.x + Math.sin(t / 700 + i) * (phone() ? 6 : 10),
+        y: p.y + Math.cos(t / 860 + i * 1.3) * (phone() ? 5 : 8),
+      }));
+    };
+
+    const act = (t: number) => {
+      if (reduce || !onRef.current) return;
+      if (t < nextAct) return;
+      const light = phone();
+      nextAct = t + (light ? 2200 : 1400);
+      actUntil = t + (light ? 900 : 780);
+      actor = (actor + 1) % 8;
+      const arm = arms[actor];
+      const kind = actor % (light ? 3 : 5);
+      clearFx();
+      fxOn = true;
+
+      if (kind === 0 && coins.length) {
+        const coin = coins[Math.floor(Math.random() * coins.length)];
+        const c = centerOf(coin);
+        arm.home = c;
+        const name = coin.el.getAttribute("data-octo-coin") || watchRef.current[0] || "BTC";
+        arm.hold = { coin: name, until: t + 520 };
+        coin.el.classList.add("octo-press");
+        const drop = boxes.find((b) => b.el.getAttribute("data-panel") === "pilhas")
+          || boxes.find((b) => b.el.getAttribute("data-panel") === "carimbo")
+          || boxes[0];
+        window.setTimeout(() => {
+          if (!drop) return;
+          const dest = centerOf(drop);
+          tokens.push({
+            coin: name,
+            x: arm.tip.x,
+            y: arm.tip.y,
+            vx: (dest.x - arm.tip.x) / 28,
+            vy: (dest.y - arm.tip.y) / 28 - 7,
+            born: performance.now(),
+            life: 900,
+          });
+          arm.hold = null;
+          arm.home = dest;
+          drop.el.classList.add("octo-press");
+        }, 480);
+      } else if (kind === 1 && boxes.length) {
+        const card = boxes[actor % boxes.length];
+        arm.home = { x: card.x + card.w * 0.72, y: card.y + 18 };
+        if (!light && card.el instanceof HTMLElement) {
+          card.el.classList.add("octo-tilt");
+          card.el.style.transform = "translate(" + (actor % 2 ? 6 : -6) + "px, 4px) rotate(" + (actor % 2 ? 1.4 : -1.4) + "deg)";
+        } else {
+          card.el.classList.add("octo-press");
+        }
+      } else if (kind === 2) {
+        const sw = document.querySelector(".layout-lista .track, .layout-painel .track, .chip");
+        if (sw) {
+          const r = sw.getBoundingClientRect();
+          arm.home = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+          sw.classList.add("octo-press");
+        }
+      } else if (kind === 3 && charts.length) {
+        const chart = charts[0];
+        const u = 0.25 + Math.random() * 0.6;
+        arm.home = { x: chart.x + chart.w * u, y: chart.y + chart.h * 0.45 };
+        chartFocus = Math.round(u * 20);
+        window.dispatchEvent(new CustomEvent("cb7-chart-focus", { detail: chartFocus }));
+      } else if (numbers.length) {
+        const n = numbers[actor % numbers.length];
+        arm.home = centerOf(n);
+        n.el.classList.add("octo-press");
+      }
+    };
+
+    const drawTentacle = (sx: number, sy: number, tx: number, ty: number, phase: number, t: number, thick: number) => {
+      const dx = tx - sx;
+      const dy = ty - sy;
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = -dy / len;
+      const ny = dx / len;
+      const wave = Math.sin(t / 420 + phase) * (phone() ? 16 : 28);
+      const curl = Math.sin(t / 640 + phase * 1.4) * (phone() ? 22 : 42);
+      const c1x = sx + dx * 0.32 + nx * (wave + curl * 0.4);
+      const c1y = sy + dy * 0.32 + ny * (wave + curl * 0.4);
+      const c2x = sx + dx * 0.7 - nx * (curl * 0.8);
+      const c2y = sy + dy * 0.7 - ny * (curl * 0.8);
+      const steps = phone() ? 16 : 26;
+      const left: Pt[] = [];
+      const right: Pt[] = [];
+      const spine: Pt[] = [];
+      for (let i = 0; i <= steps; i++) {
+        const u = i / steps;
+        const inv = 1 - u;
+        const x = inv * inv * inv * sx + 3 * inv * inv * u * c1x + 3 * inv * u * u * c2x + u * u * u * tx;
+        const y = inv * inv * inv * sy + 3 * inv * inv * u * c1y + 3 * inv * u * u * c2y + u * u * u * ty;
+        const ddx = 3 * inv * inv * (c1x - sx) + 6 * inv * u * (c2x - c1x) + 3 * u * u * (tx - c2x);
+        const ddy = 3 * inv * inv * (c1y - sy) + 6 * inv * u * (c2y - c1y) + 3 * u * u * (ty - c2y);
+        const L = Math.hypot(ddx, ddy) || 1;
+        const px = -ddy / L;
+        const py = ddx / L;
+        const half = thick * Math.pow(1 - u, 0.62) * 0.5 + 1.4;
+        left.push({ x: x + px * half, y: y + py * half });
+        right.push({ x: x - px * half, y: y - py * half });
+        spine.push({ x: x - px * half * 0.42, y: y - py * half * 0.42 });
+      }
+      ctx.save();
+      ctx.shadowColor = "rgba(0,0,0,0.35)";
+      ctx.shadowBlur = 12;
+      ctx.shadowOffsetY = 5;
+      ctx.beginPath();
+      left.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+      for (let i = right.length - 1; i >= 0; i--) ctx.lineTo(right[i].x, right[i].y);
+      ctx.closePath();
+      const dark = document.documentElement.dataset.theme === "dark";
+      ctx.fillStyle = dark ? "#2c333a" : "#141414";
+      ctx.fill();
+      ctx.shadowColor = "transparent";
+      ctx.strokeStyle = dark ? "rgba(255,255,255,0.28)" : "rgba(0,0,0,0.35)";
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      ctx.beginPath();
+      spine.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+      ctx.strokeStyle = "#f4f0e6";
+      ctx.lineWidth = Math.max(2, thick * 0.13);
+      ctx.lineCap = "round";
+      ctx.stroke();
+      for (let i = 2; i < spine.length - 1; i += phone() ? 3 : 2) {
+        const p = spine[i];
+        const u = i / steps;
+        const r = Math.max(1.3, thick * 0.13 * (1 - u * 0.55));
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+        ctx.fillStyle = "#1a1a1a";
+        ctx.fill();
+        ctx.strokeStyle = "rgba(255,255,255,0.35)";
+        ctx.lineWidth = 0.6;
+        ctx.stroke();
+      }
+      ctx.restore();
+      return { x: tx, y: ty };
+    };
+
+    const drawHead = (x: number, y: number, r: number, t: number) => {
+      const bob = reduce ? 0 : Math.sin(t / 520) * 5;
+      const cy = y + bob;
+      ctx.save();
+      ctx.shadowColor = "rgba(0,0,0,0.4)";
+      ctx.shadowBlur = 18;
+      ctx.shadowOffsetY = 8;
+      const g = ctx.createRadialGradient(x - r * 0.28, cy - r * 0.34, r * 0.1, x, cy, r);
+      g.addColorStop(0, "#3a3a3a");
+      g.addColorStop(0.45, "#161616");
+      g.addColorStop(1, "#050505");
+      ctx.beginPath();
+      ctx.ellipse(x, cy, r, r * 0.86, 0, 0, Math.PI * 2);
+      ctx.fillStyle = g;
+      ctx.fill();
+      ctx.shadowColor = "transparent";
+      ctx.beginPath();
+      ctx.ellipse(x - r * 0.28, cy - r * 0.38, r * 0.28, r * 0.1, -0.5, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(255,255,255,0.55)";
+      ctx.fill();
+      ctx.save();
+      ctx.translate(x, cy);
+      ctx.rotate(-0.42);
+      ctx.fillStyle = "#fff";
+      ctx.shadowColor = "rgba(255,255,255,0.55)";
+      ctx.shadowBlur = 8;
+      roundPill(-r * 0.28, -r * 0.02, r * 0.16, r * 0.42);
+      roundPill(r * 0.12, -r * 0.02, r * 0.16, r * 0.42);
+      ctx.restore();
+      ctx.restore();
+      return cy;
+    };
+
+    const roundPill = (x: number, y: number, w: number, h: number) => {
+      const rr = w / 2;
+      ctx.beginPath();
+      ctx.moveTo(x, y + rr);
+      ctx.arc(x + rr, y + rr, rr, Math.PI, 0);
+      ctx.lineTo(x + w, y + h - rr);
+      ctx.arc(x + rr, y + h - rr, rr, 0, Math.PI);
+      ctx.closePath();
+      ctx.fill();
+    };
+
+    const drawToken = (tok: Token, now: number) => {
+      const age = (now - tok.born) / tok.life;
+      if (age >= 1) return;
+      const [bg, fg, glyph] = coinStyle(tok.coin);
+      ctx.save();
+      ctx.globalAlpha = age > 0.8 ? 1 - (age - 0.8) / 0.2 : 1;
+      ctx.beginPath();
+      ctx.arc(tok.x, tok.y, 13, 0, Math.PI * 2);
+      ctx.fillStyle = bg;
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#fff";
+      ctx.stroke();
+      ctx.fillStyle = fg;
+      ctx.font = "800 12px Inter, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(glyph, tok.x, tok.y + 0.5);
+      ctx.restore();
+    };
+
+    const frame = (t: number) => {
+      raf = requestAnimationFrame(frame);
+      if (!onRef.current) {
+        ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+        return;
+      }
+      if (t - lastMeasure > 280) {
+        lastMeasure = t;
+        measure();
+      }
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const targetHead = { x: w / 2, y: h * (phone() ? 0.42 : 0.46) };
+      head.x = lerp(head.x, targetHead.x, 0.08);
+      head.y = lerp(head.y, targetHead.y, 0.08);
+      const radius = clamp(h * 0.05, 28, 62);
+      act(t);
+      if (fxOn && t > actUntil) {
+        clearFx();
+        fxOn = false;
+      }
+
+      const rest = homes(t, w, h);
+      arms.forEach((arm, i) => {
+        const dest = i === actor && t < actUntil ? arm.home : rest[i];
+        const whip = i === actor && t < actUntil ? 0.22 : 0.08;
+        arm.vel.x = lerp(arm.vel.x, (dest.x - arm.tip.x) * whip, 0.35);
+        arm.vel.y = lerp(arm.vel.y, (dest.y - arm.tip.y) * whip, 0.35);
+        if (reduce) {
+          arm.tip.x = dest.x;
+          arm.tip.y = dest.y;
+        } else {
+          arm.tip.x += arm.vel.x;
+          arm.tip.y += arm.vel.y;
+        }
+        arm.tip.x = clamp(arm.tip.x, 8, w - 8);
+        arm.tip.y = clamp(arm.tip.y, 8, h - 8);
+      });
+
+      ctx.clearRect(0, 0, w, h);
+      const thick = phone() ? 18 : 34;
+      const bobY = head.y + (reduce ? 0 : Math.sin(t / 520) * 5);
+      arms.forEach((arm) => {
+        const ang = Math.atan2(arm.tip.y - bobY, arm.tip.x - head.x);
+        const sx = head.x + Math.cos(ang) * radius * 0.72;
+        const sy = bobY + Math.sin(ang) * radius * 0.55;
+        drawTentacle(sx, sy, arm.tip.x, arm.tip.y, arm.phase, t, thick);
+        if (arm.hold) {
+          const [bg, fg, glyph] = coinStyle(arm.hold.coin);
+          ctx.beginPath();
+          ctx.arc(arm.tip.x, arm.tip.y, 12, 0, Math.PI * 2);
+          ctx.fillStyle = bg;
+          ctx.fill();
+          ctx.strokeStyle = "#fff";
+          ctx.lineWidth = 2;
+          ctx.stroke();
+          ctx.fillStyle = fg;
+          ctx.font = "800 11px Inter, sans-serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(glyph, arm.tip.x, arm.tip.y + 0.5);
+        }
+      });
+      drawHead(head.x, head.y, radius, t);
+
+      for (let i = tokens.length - 1; i >= 0; i--) {
+        const tok = tokens[i];
+        tok.x += tok.vx;
+        tok.y += tok.vy;
+        tok.vy += 0.28;
+        drawToken(tok, t);
+        if (t - tok.born > tok.life) tokens.splice(i, 1);
+      }
+    };
+
+    resize();
+    measure();
+    raf = requestAnimationFrame(frame);
+    const onResize = () => { resize(); measure(); };
     window.addEventListener("resize", onResize);
+    window.addEventListener("scroll", measure, { passive: true });
     return () => {
       cancelAnimationFrame(raf);
       window.removeEventListener("resize", onResize);
+      window.removeEventListener("scroll", measure);
+      clearFx();
     };
-  }, [arenaRef]);
+  }, [panelRefs]);
 
-  return (
-    <svg ref={svgRef} className="octo-layer" aria-hidden="true">
-      <defs>
-        <filter id="octoShadow" x="-25%" y="-25%" width="150%" height="150%">
-          <feDropShadow dx="0" dy="6" stdDeviation="6" floodColor="#0F2940" floodOpacity="0.28" />
-        </filter>
-        <filter id="eyeGlow" x="-40%" y="-40%" width="180%" height="180%">
-          <feGaussianBlur stdDeviation="2" result="b" />
-          <feMerge>
-            <feMergeNode in="b" />
-            <feMergeNode in="SourceGraphic" />
-          </feMerge>
-        </filter>
-        <radialGradient id="octoSphere" cx="32%" cy="26%" r="74%">
-          <stop offset="0%" stopColor="#3A4652" />
-          <stop offset="28%" stopColor="#1A222A" />
-          <stop offset="70%" stopColor="#0C1116" />
-          <stop offset="100%" stopColor="#05070A" />
-        </radialGradient>
-        <radialGradient id="octoRim" cx="70%" cy="78%" r="58%">
-          <stop offset="0%" stopColor="#2DD4BF" stopOpacity="0.18" />
-          <stop offset="100%" stopColor="#2DD4BF" stopOpacity="0" />
-        </radialGradient>
-      </defs>
-      <g id="octo-live" />
-    </svg>
-  );
+  if (!enabled) return null;
+  return <canvas ref={canvasRef} className="octo-canvas" aria-hidden="true" />;
 }

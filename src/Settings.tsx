@@ -30,14 +30,18 @@ export function SettingsButton({
 export function SettingsPanel({
   theme,
   layout,
+  polvo,
   onTheme,
   onLayout,
+  onPolvo,
   onClose,
 }: {
   theme: Theme;
   layout: Layout;
+  polvo: boolean;
   onTheme: (t: Theme) => void;
   onLayout: (l: Layout) => void;
+  onPolvo: (v: boolean) => void;
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDivElement | null>(null);
@@ -74,6 +78,13 @@ export function SettingsPanel({
         <div className="settings-opts">
           <button type="button" className={layout === "lista" ? "on" : ""} onClick={() => onLayout("lista")}>Lista</button>
           <button type="button" className={layout === "painel" ? "on" : ""} onClick={() => onLayout("painel")}>Painel completo</button>
+        </div>
+      </div>
+      <div className="settings-group">
+        <div className="settings-label">Polvo animado</div>
+        <div className="settings-opts">
+          <button type="button" className={polvo ? "on" : ""} onClick={() => onPolvo(true)}>Ligado</button>
+          <button type="button" className={!polvo ? "on" : ""} onClick={() => onPolvo(false)}>Desligado</button>
         </div>
       </div>
     </div>

@@ -4,14 +4,14 @@ import {
 } from "./format";
 import { enrichClosed, LiveFeed, type Closed, type LiveEvent, type Position, type Snapshot } from "./live";
 import { OctopusLayer, type PanelId } from "./Octopus";
-import { applyChrome, LAYOUT_KEY, readLayout, readTheme, THEME_KEY, writePref, type Layout, type Theme } from "./prefs";
+import { applyChrome, LAYOUT_KEY, POLVO_KEY, readLayout, readPolvo, readTheme, THEME_KEY, writePref, type Layout, type Theme } from "./prefs";
 import { SettingsButton, SettingsPanel } from "./Settings";
 import { ClosedTradesSheet } from "./ClosedTrades";
 
 function CoinBadge({ coin, size = 24 }: { coin: string; size?: number }) {
   const [bg, fg, glyph] = coinStyle(coin);
   return (
-    <span className="coin" style={{ width: size, height: size, background: bg, color: fg, fontSize: Math.round(size * 0.48) }}>
+    <span className="coin" data-octo-coin={coin} style={{ width: size, height: size, background: bg, color: fg, fontSize: Math.round(size * 0.48) }}>
       {glyph}
     </span>
   );
@@ -70,9 +70,11 @@ function Candles({
   const bw = Math.max(2.2, Math.min(6, step * 0.62));
   const last = ohlc[ohlc.length - 1];
   return (
-    <svg viewBox={"0 0 " + w + " " + h} width="100%" height={h} preserveAspectRatio="none" style={{ display: "block" }}>
-      {entry !== undefined && <line x1={padX} x2={w - padX} y1={y(entry)} y2={y(entry)} stroke="#CBD5E1" strokeDasharray="3 3" />}
-      {alvo != null && <line x1={padX} x2={w - padX} y1={y(alvo)} y2={y(alvo)} stroke="#10B981" strokeDasharray="4 3" strokeWidth="1.2" opacity="0.75" />}
+    <svg data-octo-chart="candles" viewBox={"0 0 " + w + " " + h} width="100%" height={h} preserveAspectRatio="xMidYMid meet" style={{ display: "block" }}>
+      <text x={padX} y={12} fontSize="11" fontFamily="ui-monospace, monospace" fill="var(--muted)">{mx >= 100 ? mx.toFixed(2) : mx.toFixed(4)}</text>
+      <text x={padX} y={h - 2} fontSize="11" fontFamily="ui-monospace, monospace" fill="var(--muted)">{mn >= 100 ? mn.toFixed(2) : mn.toFixed(4)}</text>
+      {entry !== undefined && <line x1={padX} x2={w - padX} y1={y(entry)} y2={y(entry)} stroke="#94A3B8" strokeDasharray="3 3" />}
+      {alvo != null && <line x1={padX} x2={w - padX} y1={y(alvo)} y2={y(alvo)} stroke="#10B981" strokeDasharray="4 3" strokeWidth="1.4" opacity="0.85" />}
       {ohlc.map((c, i) => {
         const cx = padX + (i + 0.5) * step;
         const up = c[3] >= c[0];
@@ -81,54 +83,132 @@ function Candles({
         const bot = y(Math.min(c[0], c[3]));
         return (
           <g key={i}>
-            <line x1={cx} x2={cx} y1={y(c[1])} y2={y(c[2])} stroke={col} strokeWidth="1.15" />
-            <rect x={cx - bw / 2} y={top} width={bw} height={Math.max(1.6, bot - top)} rx="0.8" fill={col} />
+            <line x1={cx} x2={cx} y1={y(c[1])} y2={y(c[2])} stroke={col} strokeWidth="1.4" />
+            <rect x={cx - bw / 2} y={top} width={bw} height={Math.max(1.8, bot - top)} rx="0.8" fill={col} />
           </g>
         );
       })}
       {stop != null && (
         <g>
-          <line x1={padX + (w - 2 * padX) * 0.35} x2={w - padX - 8} y1={y(stop)} y2={y(stop)} stroke="#2563EB" strokeWidth="1.8" strokeLinecap="round" />
+          <line x1={padX + (w - 2 * padX) * 0.35} x2={w - padX - 8} y1={y(stop)} y2={y(stop)} stroke="#2563EB" strokeWidth="2" strokeLinecap="round" />
           <rect x={w - padX - 18} y={y(stop) - 4} width="18" height="8" rx="4" fill="#2563EB" />
         </g>
       )}
-      <circle cx={padX + (ohlc.length - 0.5) * step} cy={y(last[3])} r="3.4" fill={last[3] >= (entry ?? last[0]) ? "#10B981" : "#EF4444"} stroke="var(--card)" strokeWidth="1.2" />
+      <circle cx={padX + (ohlc.length - 0.5) * step} cy={y(last[3])} r="4" fill={last[3] >= (entry ?? last[0]) ? "#10B981" : "#EF4444"} stroke="var(--card)" strokeWidth="1.4" />
     </svg>
   );
 }
 
-function HeroChart({ pts }: { pts: number[] }) {
+function HeroChart({ pts, labels }: { pts: number[]; labels: string[] }) {
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const [box, setBox] = useState({ w: 640, h: 168 });
+  const [hover, setHover] = useState<number | null>(null);
+  const [focus, setFocus] = useState(-1);
+
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return;
+    const measure = () => {
+      const w = Math.max(240, Math.round(el.clientWidth));
+      const h = window.innerWidth < 780 ? 132 : 176;
+      setBox({ w, h });
+    };
+    measure();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
+    ro?.observe(el);
+    window.addEventListener("resize", measure);
+    const onFocus = (ev: Event) => setFocus((ev as CustomEvent<number>).detail);
+    window.addEventListener("cb7-chart-focus", onFocus);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener("resize", measure);
+      window.removeEventListener("cb7-chart-focus", onFocus);
+    };
+  }, []);
+
   if (pts.length < 2) return <div className="empty">Curva começa no primeiro fechamento</div>;
-  const w = 360;
-  const h = 72;
-  let mn = Math.min(...pts);
-  let mx = Math.max(...pts);
+  const { w, h } = box;
+  let mn = Math.min(0, ...pts);
+  let mx = Math.max(0, ...pts);
   if (mx - mn < 1e-6) { mx += 1; mn -= 1; }
-  const padX = 10;
-  const padY = 12;
-  const x = (i: number) => padX + (i / (pts.length - 1)) * (w - 2 * padX);
-  const y = (v: number) => padY + (1 - (v - mn) / (mx - mn)) * (h - 2 * padY);
-  const line = pts.map((v, i) => (i ? "L" : "M") + x(i).toFixed(1) + " " + y(v).toFixed(1)).join(" ");
-  const area = line + " L" + x(pts.length - 1).toFixed(1) + " " + (h - 2) + " L" + x(0).toFixed(1) + " " + (h - 2) + " Z";
+  const padL = 52;
+  const padR = 16;
+  const padT = 16;
+  const padB = 28;
+  const x = (i: number) => padL + (i / (pts.length - 1)) * (w - padL - padR);
+  const y = (v: number) => padT + (1 - (v - mn) / (mx - mn)) * (h - padT - padB);
+  const zeroY = y(0);
   const last = pts[pts.length - 1];
-  const col = last >= pts[0] ? "#10B981" : "#EF4444";
-  const midIdx = Math.floor(pts.length * 0.58);
+  const active = hover ?? (focus >= 0 ? Math.round((focus / 20) * (pts.length - 1)) : pts.length - 1);
+  const tip = pts[Math.max(0, Math.min(pts.length - 1, active))];
+  const tipLabel = labels[Math.max(0, Math.min(labels.length - 1, active))] || "";
+
+  const segs: { d: string; up: boolean }[] = [];
+  for (let i = 1; i < pts.length; i++) {
+    const up = pts[i] >= 0 && pts[i - 1] >= 0 ? true : pts[i] < 0 && pts[i - 1] < 0 ? false : pts[i] >= 0;
+    segs.push({
+      d: "M" + x(i - 1).toFixed(1) + " " + y(pts[i - 1]).toFixed(1) + " L" + x(i).toFixed(1) + " " + y(pts[i]).toFixed(1),
+      up,
+    });
+  }
+
   return (
-    <svg viewBox={"0 0 " + w + " " + h} width="100%" height={h} preserveAspectRatio="none" style={{ display: "block" }}>
-      <defs>
-        <linearGradient id="cb7area" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor={col} stopOpacity="0.28" />
-          <stop offset="100%" stopColor={col} stopOpacity="0.01" />
-        </linearGradient>
-      </defs>
-      <path d={area} fill="url(#cb7area)" />
-      <path d={line} fill="none" stroke={col} strokeWidth="2.2" strokeLinecap="round" />
-      <circle cx={x(midIdx)} cy={y(pts[midIdx])} r="3" fill="var(--card)" stroke={col} strokeWidth="1.6" />
-      <text x={x(midIdx)} y={Math.max(12, y(pts[midIdx]) - 9)} fontSize="9.5" fontFamily="ui-monospace, monospace" fontWeight="700" fill="var(--ink)" textAnchor="middle">
-        {signedUsd(pts[midIdx])}
-      </text>
-      <circle cx={x(pts.length - 1)} cy={y(last)} r="3.6" fill={col} stroke="var(--card)" strokeWidth="1.5" />
-    </svg>
+    <div
+      ref={wrapRef}
+      className="hero-chart"
+      data-octo-chart="pnl"
+      onMouseMove={(e) => {
+        const r = e.currentTarget.getBoundingClientRect();
+        const px = ((e.clientX - r.left) / r.width) * w;
+        const i = Math.round(((px - padL) / Math.max(1, w - padL - padR)) * (pts.length - 1));
+        setHover(Math.max(0, Math.min(pts.length - 1, i)));
+      }}
+      onMouseLeave={() => setHover(null)}
+      onTouchStart={(e) => {
+        const touch = e.touches[0];
+        if (!touch) return;
+        const r = e.currentTarget.getBoundingClientRect();
+        const px = ((touch.clientX - r.left) / r.width) * w;
+        const i = Math.round(((px - padL) / Math.max(1, w - padL - padR)) * (pts.length - 1));
+        setHover(Math.max(0, Math.min(pts.length - 1, i)));
+      }}
+    >
+      <svg viewBox={"0 0 " + w + " " + h} width={w} height={h} style={{ display: "block", width: "100%", height: "auto" }}>
+        {[0, 0.5, 1].map((k) => {
+          const v = mn + (mx - mn) * (1 - k);
+          const yy = padT + k * (h - padT - padB);
+          return (
+            <g key={k}>
+              <line x1={padL} x2={w - padR} y1={yy} y2={yy} stroke="var(--line)" strokeWidth="1" />
+              <text x={padL - 8} y={yy + 4} textAnchor="end" fontSize="12" fontFamily="ui-monospace, monospace" fill="var(--muted)">{signedUsd(v)}</text>
+            </g>
+          );
+        })}
+        <line x1={padL} x2={w - padR} y1={zeroY} y2={zeroY} stroke="var(--ink)" strokeWidth="1.2" strokeDasharray="4 3" opacity="0.55" />
+        <text x={w - padR} y={zeroY - 6} textAnchor="end" fontSize="12" fontWeight="700" fontFamily="ui-monospace, monospace" fill="var(--ink)">$0</text>
+        {segs.map((s, i) => (
+          <path key={i} d={s.d} fill="none" stroke={s.up ? "#10B981" : "#EF4444"} strokeWidth="2.6" strokeLinecap="round" />
+        ))}
+        <circle cx={x(pts.length - 1)} cy={y(last)} r="5" fill={last >= 0 ? "#10B981" : "#EF4444"} stroke="var(--card)" strokeWidth="2" />
+        <text x={Math.min(w - padR - 4, x(pts.length - 1) - 8)} y={Math.max(14, y(last) - 10)} textAnchor="end" fontSize="13" fontWeight="800" fontFamily="ui-monospace, monospace" fill={last >= 0 ? "#059669" : "#EF4444"}>
+          {signedUsd(last)}
+        </text>
+        {hover != null || focus >= 0 ? (
+          <g>
+            <line x1={x(active)} x2={x(active)} y1={padT} y2={h - padB} stroke="var(--muted)" strokeDasharray="3 3" />
+            <circle cx={x(active)} cy={y(tip)} r="5.5" fill="var(--card)" stroke={tip >= 0 ? "#10B981" : "#EF4444"} strokeWidth="2" />
+          </g>
+        ) : null}
+        <text x={padL} y={h - 8} fontSize="12" fontFamily="ui-monospace, monospace" fill="var(--muted)">{labels[0] || "início"}</text>
+        <text x={w - padR} y={h - 8} textAnchor="end" fontSize="12" fontFamily="ui-monospace, monospace" fill="var(--muted)">{labels[labels.length - 1] || "agora"}</text>
+      </svg>
+      {(hover != null || focus >= 0) && (
+        <div className="chart-tip" style={{ left: Math.min(w - 120, Math.max(8, x(active) - 40)) }}>
+          <b>{signedUsd(tip)}</b>
+          <span>{tipLabel}</span>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -156,9 +236,9 @@ export default function App() {
   const [now, setNow] = useState(Date.now());
   const [theme, setTheme] = useState<Theme>(() => readTheme());
   const [layout, setLayout] = useState<Layout>(() => readLayout());
+  const [polvo, setPolvo] = useState(() => readPolvo());
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [tradesOpen, setTradesOpen] = useState(false);
-  const [wide, setWide] = useState(() => readLayout() === "painel" || window.innerWidth >= 780);
   const [painelScale, setPainelScale] = useState(1);
   const [painelH, setPainelH] = useState(0);
   const [painelFluid, setPainelFluid] = useState(() => readLayout() === "painel" && window.innerWidth >= 1056);
@@ -199,17 +279,15 @@ export default function App() {
 
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), 1000);
-    const onResize = () => setWide(layout === "painel" || window.innerWidth >= 780);
-    window.addEventListener("resize", onResize);
-    return () => { window.clearInterval(id); window.removeEventListener("resize", onResize); };
-  }, [layout]);
+    return () => { window.clearInterval(id); };
+  }, []);
 
   useEffect(() => {
     applyChrome(theme, layout);
     writePref(THEME_KEY, theme);
     writePref(LAYOUT_KEY, layout);
-    setWide(layout === "painel" || window.innerWidth >= 780);
-  }, [theme, layout]);
+    writePref(POLVO_KEY, polvo ? "1" : "0");
+  }, [theme, layout, polvo]);
 
   useEffect(() => {
     const measure = () => {
@@ -264,6 +342,7 @@ export default function App() {
     for (const c of closed) { acc += c.pnl - c.fee; pts.push(acc); }
     return pts;
   }, [closed]);
+  const equityLabels = useMemo(() => ["início", ...closed.map((c) => brt(c.t, true))], [closed]);
 
   const recentClosed = useMemo(() => [...closed].reverse(), [closed]);
   const closedTrades = useMemo(() => enrichClosed(snap?.fills ?? [], closed), [snap, closed]);
@@ -368,8 +447,10 @@ export default function App() {
             <SettingsPanel
               theme={theme}
               layout={layout}
+              polvo={polvo}
               onTheme={setTheme}
               onLayout={setLayout}
+              onPolvo={setPolvo}
               onClose={() => setSettingsOpen(false)}
             />
           )}
@@ -398,20 +479,20 @@ export default function App() {
       >
         <div className="card hero">
           <div>
-            <div className="balance">{balanceShown == null ? "—" : usd(balanceShown)}</div>
+            <div className="balance" data-octo-num="saldo">{balanceShown == null ? "—" : usd(balanceShown)}</div>
             <div className="hero-meta">
               <span className="chip" style={{ background: todayNet >= 0 ? "#10B981" : "#EF4444" }}>{todayShown == null ? "—" : signedUsd(todayShown)}</span>
-              <span className="mono" style={{ fontSize: 11, color: "var(--muted)" }}>hoje · aberto {snap ? signedUsd(unreal) : "—"}</span>
+              <span className="mono" style={{ fontSize: 14, color: "var(--muted)" }}>hoje · aberto {snap ? signedUsd(unreal) : "—"}</span>
             </div>
-            <div className="mono" style={{ fontSize: 10.5, color: "var(--muted)", marginTop: 6 }}>
+            <div className="mono" style={{ fontSize: 13, color: "var(--muted)", marginTop: 6 }}>
               conta {snap?.acct == null ? "—" : usd(snap.acct)} · {shortAddr(ACCOUNT)}…{ACCOUNT.slice(-4)}
             </div>
           </div>
-          <HeroChart pts={equity} />
+          <HeroChart pts={equity} labels={equityLabels} />
           <div className="stats">
-            <div><span>acertos</span><b>{wins}<span style={{ color: "#A1AAB6", fontWeight: 600 }}>/{closed.length}</span></b></div>
-            <div><span>taxa</span><b>{closed.length ? winRate + "%" : "—"}</b></div>
-            <div><span>abertas</span><b>{positions.length}<span style={{ color: "#A1AAB6", fontWeight: 600 }}>/15</span></b></div>
+            <div><span>acertos</span><b data-octo-num="acertos">{wins}<span style={{ color: "#A1AAB6", fontWeight: 600 }}>/{closed.length}</span></b></div>
+            <div><span>taxa</span><b data-octo-num="taxa">{closed.length ? winRate + "%" : "—"}</b></div>
+            <div><span>abertas</span><b data-octo-num="abertas">{positions.length}<span style={{ color: "#A1AAB6", fontWeight: 600 }}>/15</span></b></div>
           </div>
         </div>
 
@@ -420,7 +501,7 @@ export default function App() {
         <div ref={deckRef} style={{ position: "relative" }}>
 
           <div className="row1">
-            <div ref={setPanel("oport")} className={focusClass("oport")}>
+            <div ref={setPanel("oport")} data-panel="oport" className={focusClass("oport")}>
               <div className="head">
                 <span className="title">Novas oportunidades</span>
                 <span className="sub">{watch.length} no radar · <b style={{ color: "#059669" }}>{positions.length} abertas</b></span>
@@ -430,7 +511,7 @@ export default function App() {
                   <div key={c.coin} className={"tile" + (held.has(c.coin) ? " held" : "")}>
                     <CoinBadge coin={c.coin} size={22} />
                     <b style={{ color: held.has(c.coin) ? "#059669" : "var(--ink)" }}>{c.coin}</b>
-                    <span className="mono" style={{ fontSize: 8.5, color: c.changePct >= 0 ? "#059669" : "#EF4444" }}>{signedPct(c.changePct)}</span>
+                    <span className="mono" style={{ fontSize: 12, color: c.changePct >= 0 ? "#059669" : "#EF4444" }}>{signedPct(c.changePct)}</span>
                     <div className="bar" style={{ background: held.has(c.coin) ? "#10B981" : "#CBD5E1" }} />
                   </div>
                 ))}
@@ -438,7 +519,7 @@ export default function App() {
               {!watch.length && <div className="empty">Lendo o mercado…</div>}
             </div>
 
-            <div ref={setPanel("stop")} className={focusClass("stop")}>
+            <div ref={setPanel("stop")} data-panel="stop" className={focusClass("stop")}>
               <div className="head">
                 <span className="title">Braço move o stop</span>
                 <span className="sub">{stopPos ? (stopPos.legacy ? "isolada · aberta" : "cruzada · aberta") : "sem posição"}</span>
@@ -472,7 +553,7 @@ export default function App() {
 
           <div className="mid">
             <div className="col">
-              <div ref={setPanel("filtros")} className={focusClass("filtros")}>
+              <div ref={setPanel("filtros")} data-panel="filtros" className={focusClass("filtros")}>
                 <div className="head">
                   <span className="title">Seis chaves</span>
                   <span className="sub">{filters.filter((f) => !f.ok).length} desligadas</span>
@@ -497,7 +578,7 @@ export default function App() {
                 </div>
               </div>
 
-              <div ref={setPanel("baleias")} className={focusClass("baleias")}>
+              <div ref={setPanel("baleias")} data-panel="baleias" className={focusClass("baleias")}>
                 <div className="head">
                   <span className="title">Dial das baleias</span>
                   <span className="sub" style={{ color: "#059669", fontWeight: 700 }}>
@@ -539,7 +620,6 @@ export default function App() {
             </div>
 
             <div ref={arenaRef} className="arena">
-              <OctopusLayer arenaRef={arenaRef} positions={positions} focus={focus} wide={wide} />
               {floats.map((f) => (
                 <div key={f.id} className="float-pnl" style={{ left: "calc(50% + " + f.dx + "px)", top: "24%", background: f.good ? "#10B981" : "#EF4444" }}>
                   {f.text}
@@ -550,6 +630,7 @@ export default function App() {
             <div className="col">
               <div
                 ref={setPanel("carimbo")}
+                data-panel="carimbo"
                 className={focusClass("carimbo") + " clickable"}
                 role="button"
                 tabIndex={0}
@@ -596,7 +677,7 @@ export default function App() {
                 })() : <div className="empty">Nenhuma saída desde o início do bot.</div>}
               </div>
 
-              <div ref={setPanel("aposta")} className={focusClass("aposta")}>
+              <div ref={setPanel("aposta")} data-panel="aposta" className={focusClass("aposta")}>
                 <div className="head">
                   <span className="title">Tamanho da aposta</span>
                   <span className="sub">{snap ? Math.round(inPlay) + "% da carteira" : "—"}</span>
@@ -637,7 +718,7 @@ export default function App() {
 
           <div className="bot">
             <div className="col">
-              <div ref={setPanel("graficos")} className={focusClass("graficos")}>
+              <div ref={setPanel("graficos")} data-panel="graficos" className={focusClass("graficos")}>
                 <div className="head">
                   <span className="title">Gráficos rápidos</span>
                   <span className="sub">velas 15m · {positions.length} abertas</span>
@@ -670,7 +751,7 @@ export default function App() {
               </div>
             </div>
 
-            <div ref={setPanel("pilhas")} className={focusClass("pilhas")} style={{ display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
+            <div ref={setPanel("pilhas")} data-panel="pilhas" className={focusClass("pilhas")} style={{ display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
               <div className="head">
                 <span className="title">Pilhas de moedas</span>
                 <span className="sub">{closed.length} operações</span>
@@ -745,6 +826,12 @@ export default function App() {
         </div>
       </div>
       </div>
+      <OctopusLayer
+        enabled={polvo}
+        positions={positions}
+        watchCoins={watch.map((c) => c.coin)}
+        panelRefs={panelRefs}
+      />
       {tradesOpen && <ClosedTradesSheet trades={closedTrades} onClose={() => setTradesOpen(false)} />}
     </div>
   );
