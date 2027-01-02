@@ -2,7 +2,7 @@ import { useEffect, useRef, type RefObject } from "react";
 import { coinStyle } from "./format";
 import type { Position } from "./live";
 
-export type PanelId = "oport" | "stop" | "filtros" | "carimbo" | "baleias" | "aposta" | "graficos" | "pilhas";
+export type PanelId = "oport" | "stop" | "filtros" | "carimbo" | "aposta" | "graficos" | "pilhas";
 
 type Pt = { x: number; y: number };
 
@@ -26,7 +26,7 @@ type Token = {
 
 type Box = { x: number; y: number; w: number; h: number; el: Element };
 
-const PANELS: PanelId[] = ["oport", "stop", "filtros", "carimbo", "baleias", "aposta", "graficos", "pilhas"];
+const PANELS: PanelId[] = ["oport", "stop", "filtros", "carimbo", "aposta", "graficos", "pilhas"];
 
 function clamp(n: number, min: number, max: number) {
   return Math.max(min, Math.min(max, n));

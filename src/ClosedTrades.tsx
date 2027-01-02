@@ -50,7 +50,7 @@ export function ClosedTradesSheet({
           <button type="button" className="sheet-close" onClick={onClose} aria-label="Voltar">← Voltar</button>
           <div>
             <div id="cb7-trades-title" className="sheet-title">Operações fechadas</div>
-            <div className="sub">acertos e erros desde o início do bot</div>
+            <div className="sub">acertos e erros desde a troca para a OKX</div>
           </div>
         </div>
 

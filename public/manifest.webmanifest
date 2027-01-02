@@ -1,7 +1,7 @@
 {
   "name": "CRIPTO BOT 7",
   "short_name": "CRIPTO BOT 7",
-  "description": "Painel ao vivo, somente leitura, da conta do CRIPTO BOT 7 na Hyperliquid.",
+  "description": "Painel ao vivo, somente leitura, da conta do CRIPTO BOT 7 na OKX.",
   "lang": "pt-BR",
   "start_url": "/painel-cripto-bot-7/",
   "scope": "/painel-cripto-bot-7/",

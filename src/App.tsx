@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
-  ACCOUNT, BOT_START, brt, brtDayStart, coinStyle, fmtK, px, shortAddr, signedPct, signedUsd, usd,
+  BOT_START, brt, coinStyle, px, signedPct, signedUsd, usd,
 } from "./format";
-import { enrichClosed, LiveFeed, type Closed, type LiveEvent, type Position, type Snapshot } from "./live";
+import { LiveFeed, type Closed, type LiveEvent, type Position, type Snapshot } from "./live";
 import { OctopusLayer, type PanelId } from "./Octopus";
 import { applyChrome, LAYOUT_KEY, POLVO_KEY, readLayout, readPolvo, readStackCut, readTheme, THEME_KEY, writePref, writeStackCut, type Layout, type Theme } from "./prefs";
 import { SettingsButton, SettingsPanel } from "./Settings";
@@ -126,10 +126,10 @@ function HeroChart({ pts, labels }: { pts: number[]; labels: string[] }) {
     };
   }, []);
 
-  if (pts.length < 2) return <div className="empty">Curva começa no primeiro fechamento</div>;
+  if (pts.length < 2) return <div className="empty">Curva começa quando o feed da OKX chegar</div>;
   const { w, h } = box;
-  let mn = Math.min(0, ...pts);
-  let mx = Math.max(0, ...pts);
+  let mn = Math.min(...pts);
+  let mx = Math.max(...pts);
   if (mx - mn < 1e-6) { mx += 1; mn -= 1; }
   const padL = 52;
   const padR = 16;
@@ -184,14 +184,13 @@ function HeroChart({ pts, labels }: { pts: number[]; labels: string[] }) {
             </g>
           );
         })}
-        <line x1={padL} x2={w - padR} y1={zeroY} y2={zeroY} stroke="var(--ink)" strokeWidth="1.2" strokeDasharray="4 3" opacity="0.55" />
-        <text x={w - padR} y={zeroY - 6} textAnchor="end" fontSize="12" fontWeight="700" fontFamily="ui-monospace, monospace" fill="var(--ink)">$0</text>
+        {mn < 0 && mx > 0 && <line x1={padL} x2={w - padR} y1={zeroY} y2={zeroY} stroke="var(--ink)" strokeWidth="1.2" strokeDasharray="4 3" opacity="0.55" />}
         {segs.map((s, i) => (
-          <path key={i} d={s.d} fill="none" stroke={s.up ? "#10B981" : "#EF4444"} strokeWidth="2.6" strokeLinecap="round" />
+          <path key={i} d={s.d} fill="none" stroke={pts[i + 1] >= pts[i] ? "#10B981" : "#EF4444"} strokeWidth="2.6" strokeLinecap="round" />
         ))}
-        <circle cx={x(pts.length - 1)} cy={y(last)} r="5" fill={last >= 0 ? "#10B981" : "#EF4444"} stroke="var(--card)" strokeWidth="2" />
-        <text x={Math.min(w - padR - 4, x(pts.length - 1) - 8)} y={Math.max(14, y(last) - 10)} textAnchor="end" fontSize="13" fontWeight="800" fontFamily="ui-monospace, monospace" fill={last >= 0 ? "#059669" : "#EF4444"}>
-          {signedUsd(last)}
+        <circle cx={x(pts.length - 1)} cy={y(last)} r="5" fill={last >= pts[0] ? "#10B981" : "#EF4444"} stroke="var(--card)" strokeWidth="2" />
+        <text x={Math.min(w - padR - 4, x(pts.length - 1) - 8)} y={Math.max(14, y(last) - 10)} textAnchor="end" fontSize="13" fontWeight="800" fontFamily="ui-monospace, monospace" fill={last >= pts[0] ? "#059669" : "#EF4444"}>
+          {usd(last)}
         </text>
         {hover != null || focus >= 0 ? (
           <g>
@@ -225,12 +224,18 @@ const RULES: [string, string][] = [
   ["10. Gain e stop", "Gain de 50% e stop loss de 25% sobre a margem."],
 ];
 
-function statusLabel(s: Snapshot["status"], at: number): string {
-  if (s === "ao vivo") return "AO VIVO · " + (at ? brt(at) : "—");
-  if (s === "consulta") return "CONSULTA · " + (at ? brt(at) : "—");
-  if (s === "atrasado") return "ATRASADO · " + (at ? brt(at) : "—");
-  if (s === "sem sinal") return "SEM SINAL";
-  return "CONECTANDO";
+function agoLabel(feedAt: number, now: number): string {
+  if (!feedAt) return "aguardando feed";
+  const sec = Math.max(0, Math.round((now - feedAt) / 1000));
+  if (sec < 60) return "atualizado há " + sec + "s";
+  const min = Math.round(sec / 60);
+  return "atualizado há " + min + " min";
+}
+
+function statusLabel(s: Snapshot["status"], feedAt: number, now: number): string {
+  if (s === "sem sinal") return "bot sem sinal";
+  if (!feedAt) return "aguardando feed";
+  return agoLabel(feedAt, now);
 }
 
 export default function App() {
@@ -325,46 +330,40 @@ export default function App() {
   }, [layout, snap, theme]);
 
   const positions = snap?.positions ?? [];
-  const fills = snap?.fills ?? [];
   const closed = useMemo(() => (snap?.closed ?? []).filter((c) => c.t >= BOT_START), [snap]);
   closedRef.current = [...closed].reverse();
-  const wins = closed.filter((c) => c.pnl - c.fee > 0).length;
-  const winRate = closed.length ? Math.round((wins / closed.length) * 100) : 0;
+  const wins = snap?.stats?.wins ?? closed.filter((c) => c.pnl - c.fee > 0).length;
+  const tradeCount = snap?.stats?.trades ?? closed.length;
+  const winRate = snap?.stats?.winRate ?? (closed.length ? Math.round((wins / closed.length) * 100) : 0);
   const stackClosed = useMemo(() => closed.filter((c) => c.t >= stackCut), [closed, stackCut]);
   const totalWon = stackClosed.filter((c) => c.pnl - c.fee > 0).reduce((s, c) => s + c.pnl - c.fee, 0);
   const totalLost = stackClosed.filter((c) => c.pnl - c.fee <= 0).reduce((s, c) => s + c.pnl - c.fee, 0);
-  const todayNet = fills.filter((f) => f.t >= brtDayStart(now)).reduce((s, f) => s + f.pnl - f.fee, 0);
+  const todayNet = snap?.equity != null && snap.dayStart != null ? snap.equity - snap.dayStart : null;
   const unreal = positions.reduce((s, p) => s + p.upnl, 0);
   const marginUsed = snap?.marginUsed ?? positions.reduce((s, p) => s + p.marginUsed, 0);
-  const walletValue = snap?.spot ?? 0;
+  const walletValue = snap?.equity ?? 0;
   const inPlay = walletValue > 0 ? (marginUsed / walletValue) * 100 : 0;
   const ringPct = Math.max(0, Math.min(100, inPlay));
-  const frozen = todayNet <= -6;
-  const equity = useMemo(() => {
-    let acc = 0;
-    const pts = [0];
-    for (const c of closed) { acc += c.pnl - c.fee; pts.push(acc); }
-    return pts;
-  }, [closed]);
-  const equityLabels = useMemo(() => ["início", ...closed.map((c) => brt(c.t, true))], [closed]);
+  const frozen = Boolean(snap?.frozen);
+  const equity = useMemo(() => (snap?.equityCurve ?? []).map((p) => p.equity), [snap]);
+  const equityLabels = useMemo(() => (snap?.equityCurve ?? []).map((p) => brt(p.t, true)), [snap]);
 
   const recentClosed = useMemo(() => [...closed].reverse(), [closed]);
-  const closedTrades = useMemo(() => enrichClosed(snap?.fills ?? [], closed), [snap, closed]);
+  const closedTrades = snap?.trades ?? [];
   const stamp = recentClosed.length ? recentClosed[stampIdx % recentClosed.length] : null;
   const sortedPos = useMemo(() => [...positions].sort((a, b) => b.upnl - a.upnl), [positions]);
   const best = sortedPos[0];
   const stopPos = positions.length ? positions[stopIdx % positions.length] : undefined;
-  const lastOpen = [...fills].filter((f) => f.dir.includes("Open")).sort((a, b) => b.t - a.t)[0];
-  const whales = snap?.whales ?? [];
-  const activeWhale = whales.length ? whales[stopIdx % whales.length] : null;
+  const lastTrade = closedTrades[0];
   const watch = snap?.watch ?? [];
   const held = new Set(positions.map((p) => p.coin));
+  const feedReady = Boolean(snap && !snap.missing && snap.equity != null);
 
-  const balanceShown = useCountUp(snap?.spot ?? 0);
-  const todayShown = useCountUp(snap ? todayNet : null);
+  const balanceShown = useCountUp(feedReady ? snap?.equity ?? null : null);
+  const todayShown = useCountUp(todayNet);
 
   useEffect(() => {
-    const panels: PanelId[] = ["stop", "carimbo", "aposta", "pilhas", "graficos", "baleias", "filtros", "oport"];
+    const panels: PanelId[] = ["stop", "carimbo", "aposta", "pilhas", "graficos", "filtros", "oport"];
     let i = 0;
     const id = window.setInterval(() => {
       i += 1;
@@ -383,34 +382,17 @@ export default function App() {
   const setPanel = (id: PanelId) => (el: HTMLDivElement | null) => { panelRefs.current[id] = el; };
   const focusClass = (id: PanelId) => "card" + (focus === id ? " focus" : "");
 
-  const range = stopPos ? snap?.ranges[stopPos.coin] : undefined;
-  const whaleOnCoin = stopPos ? whales.some((w) => w.coin === stopPos.coin) : false;
-  const whaleAvg = stopPos
-    ? (() => {
-        const prints = whales.filter((w) => w.coin === stopPos.coin);
-        if (!prints.length) return null;
-        const ntl = prints.reduce((s, w) => s + w.ntl, 0);
-        const sz = prints.reduce((s, w) => s + w.sz, 0);
-        return sz ? ntl / sz : null;
-      })()
-    : null;
   const filters = [
-    { code: "FAIXA", ok: Boolean(range?.inside) },
-    { code: "VOL", ok: Boolean(stopPos && watch.some((w) => w.coin === stopPos.coin)) },
-    { code: "BALEIAS", ok: whaleOnCoin },
-    { code: "MÉDIO", ok: Boolean(stopPos && whaleAvg !== null && stopPos.mid <= whaleAvg) },
-    { code: "CROSS", ok: Boolean(stopPos && stopPos.margin === "cross") },
-    { code: "LIMITE", ok: !frozen && positions.length <= 15 },
+    { code: "UMA", ok: positions.length <= 1 },
+    { code: "CRUZ", ok: !stopPos || stopPos.margin === "cross" },
+    { code: "ALAV", ok: !stopPos || stopPos.lev >= 20 },
+    { code: "STOP", ok: !stopPos || stopPos.stop != null },
+    { code: "ALVO", ok: !stopPos || stopPos.alvo != null },
+    { code: "FREIO", ok: !frozen },
   ];
   const filtersOk = filters.every((f) => f.ok);
 
   const fastCoins = positions.length ? [0, 1, 2].map((i) => positions[(fastOffset + i) % positions.length]) : [];
-  const whaleLabels = [
-    ...whales.slice(0, 8).map((w) => ({ label: shortAddr(w.buyer), coin: w.coin })),
-    ...watch.slice(0, Math.max(0, 8 - Math.min(8, whales.length))).map((w) => ({ label: w.coin, coin: w.coin })),
-  ].slice(0, 8);
-  const activeWhaleIdx = Math.max(0, whaleLabels.findIndex((w) => activeWhale && w.coin === activeWhale.coin));
-  const whaleAngle = -90 + activeWhaleIdx * 45;
   const stopPct = stopPos && stopPos.entry ? ((stopPos.mid - stopPos.entry) / stopPos.entry) * 100 * (stopPos.szi < 0 ? -1 : 1) : 0;
   const stopDistPct = stopPos && stopPos.stop !== null && stopPos.entry ? ((stopPos.stop - stopPos.entry) / stopPos.entry) * 100 : null;
   const filledBars = Math.round((ringPct / 100) * 10);
@@ -429,7 +411,7 @@ export default function App() {
   }, [stackClosed]);
 
   const live = snap?.status ?? "conectando";
-  const dotClass = "dot" + (live === "ao vivo" || live === "consulta" ? " on" : live === "atrasado" || live === "sem sinal" ? " bad" : "");
+  const dotClass = "dot" + (live === "ao vivo" ? " on" : live === "sem sinal" ? " bad" : "");
 
   return (
     <div className={"page layout-" + layout + " theme-" + theme}>
@@ -466,7 +448,7 @@ export default function App() {
         </div>
         <div className="livebox">
           <span className="mono clock">{brt(now)} BRT</span>
-          <span className="livepill"><span className={dotClass} />{statusLabel(live, snap?.at ?? 0)}</span>
+          <span className="livepill"><span className={dotClass} />{statusLabel(live, snap?.feedAt ?? 0, now)}</span>
         </div>
       </div>
       <div
@@ -488,24 +470,24 @@ export default function App() {
       >
         <div className="card hero">
           <div>
-            <div className="balance" data-octo-num="saldo">{usd(balanceShown ?? 0)}</div>
+            <div className="balance" data-octo-num="saldo">{balanceShown == null ? "—" : usd(balanceShown)}</div>
             <div className="hero-meta">
-              <span className="chip" style={{ background: todayNet >= 0 ? "#10B981" : "#EF4444" }}>{todayShown == null ? "—" : signedUsd(todayShown)}</span>
-              <span className="mono" style={{ fontSize: 14, color: "var(--muted)" }}>hoje · aberto {snap ? signedUsd(unreal) : "—"}</span>
+              <span className="chip" style={{ background: (todayNet ?? 0) >= 0 ? "#10B981" : "#EF4444" }}>{todayShown == null ? "—" : signedUsd(todayShown)}</span>
+              <span className="mono" style={{ fontSize: 14, color: "var(--muted)" }}>hoje · aberto {feedReady ? signedUsd(unreal) : "—"}</span>
             </div>
             <div className="mono" style={{ fontSize: 13, color: "var(--muted)", marginTop: 6 }}>
-              conta {snap?.acct == null ? "—" : usd(snap.acct)} · {shortAddr(ACCOUNT)}…{ACCOUNT.slice(-4)}
+              OKX · disponível {snap?.available == null ? "—" : usd(snap.available)}
             </div>
           </div>
           <HeroChart pts={equity} labels={equityLabels} />
           <div className="stats">
-            <div><span>acertos</span><b data-octo-num="acertos">{wins}<span style={{ color: "#A1AAB6", fontWeight: 600 }}>/{closed.length}</span></b></div>
-            <div><span>taxa</span><b data-octo-num="taxa">{closed.length ? winRate + "%" : "—"}</b></div>
-            <div><span>abertas</span><b data-octo-num="abertas">{positions.length}<span style={{ color: "#A1AAB6", fontWeight: 600 }}>/15</span></b></div>
+            <div><span>acertos</span><b data-octo-num="acertos">{feedReady ? wins : "—"}<span style={{ color: "#A1AAB6", fontWeight: 600 }}>/{feedReady ? tradeCount : "—"}</span></b></div>
+            <div><span>taxa</span><b data-octo-num="taxa">{feedReady && tradeCount ? winRate + "%" : "—"}</b></div>
+            <div><span>abertas</span><b data-octo-num="abertas">{feedReady ? positions.length : "—"}<span style={{ color: "#A1AAB6", fontWeight: 600 }}>/1</span></b></div>
           </div>
         </div>
 
-        {snap?.error && !snap.at && <div className="card" style={{ marginTop: 10 }}>Sem conexão com a Hyperliquid: {snap.error}</div>}
+        {snap?.missing && <div className="card" style={{ marginTop: 10 }}>Aguardando o feed da OKX. Os números aparecem quando o bot publicar feed.json.</div>}
 
         <div ref={deckRef} style={{ position: "relative" }}>
 
@@ -515,6 +497,12 @@ export default function App() {
                 <span className="title">Novas oportunidades</span>
                 <span className="sub">{watch.length} no radar · <b style={{ color: "#059669" }}>{positions.length} abertas</b></span>
               </div>
+              {snap?.lastAlert && (
+                <div className="mono" style={{ fontSize: 13, marginBottom: 8 }}>
+                  último alerta {snap.lastAlert.coin || snap.lastAlert.pair} · {snap.lastAlert.side || "—"}
+                  {snap.lastAlert.t ? " · " + brt(snap.lastAlert.t, true) : ""}
+                </div>
+              )}
               <div className="tiles">
                 {(watch.length ? watch : []).map((c) => (
                   <div key={c.coin} className={"tile" + (held.has(c.coin) ? " held" : "")}>
@@ -525,7 +513,7 @@ export default function App() {
                   </div>
                 ))}
               </div>
-              {!watch.length && <div className="empty">Lendo o mercado…</div>}
+              {!watch.length && <div className="empty">{snap?.lastAlert ? "Sem cotação ainda para o último alerta." : "Aguardando o próximo alerta FAST."}</div>}
             </div>
 
             <div ref={setPanel("stop")} data-panel="stop" className={focusClass("stop")}>
@@ -587,45 +575,6 @@ export default function App() {
                 </div>
               </div>
 
-              <div ref={setPanel("baleias")} data-panel="baleias" className={focusClass("baleias")}>
-                <div className="head">
-                  <span className="title">Dial das baleias</span>
-                  <span className="sub" style={{ color: "#059669", fontWeight: 700 }}>
-                    {activeWhale ? shortAddr(activeWhale.buyer) + " comprou" : "aguardando ≥ $25 mil"}
-                  </span>
-                </div>
-                <div style={{ display: "flex", justifyContent: "center" }}>
-                  <svg viewBox="0 0 190 150" width="100%" style={{ maxWidth: 205 }}>
-                    <defs>
-                      <radialGradient id="dial3d" cx="35%" cy="30%" r="70%">
-                        <stop offset="0%" stopColor="var(--dial-0)" />
-                        <stop offset="75%" stopColor="var(--dial-1)" />
-                        <stop offset="100%" stopColor="var(--dial-2)" />
-                      </radialGradient>
-                    </defs>
-                    {whaleLabels.map((w, i) => {
-                      const a = ((-90 + i * 45) * Math.PI) / 180;
-                      return (
-                        <text key={i} x={95 + Math.cos(a) * 66} y={76 + Math.sin(a) * 60 + 3} textAnchor="middle" fontFamily="ui-monospace, monospace" fontSize="8.5" fontWeight={i === activeWhaleIdx ? 800 : 600} fill={i === activeWhaleIdx ? "#059669" : "var(--muted)"}>
-                          {w.label}
-                        </text>
-                      );
-                    })}
-                    {Array.from({ length: 24 }).map((_, i) => {
-                      const a = (i * 15 * Math.PI) / 180;
-                      return <line key={i} x1={95 + Math.cos(a) * 40} y1={76 + Math.sin(a) * 40} x2={95 + Math.cos(a) * 45} y2={76 + Math.sin(a) * 45} stroke={i % 3 === 0 ? "#94A3B8" : "#CBD5E1"} strokeWidth={i % 3 === 0 ? 1.6 : 1} />;
-                    })}
-                    <circle cx="95" cy="76" r="36" fill="url(#dial3d)" stroke="var(--line)" strokeWidth="1.5" />
-                    <line x1="95" y1="76" x2={95 + Math.cos((whaleAngle * Math.PI) / 180) * 30} y2={76 + Math.sin((whaleAngle * Math.PI) / 180) * 30} stroke="#10B981" strokeWidth="3.5" strokeLinecap="round" />
-                    <text x="95" y="82" textAnchor="middle" fontSize="18" fontWeight="900" fill="var(--ink)">{whales.length}</text>
-                  </svg>
-                </div>
-                {activeWhale && (
-                  <div className="mono" style={{ fontSize: 10, color: "var(--muted)", textAlign: "center" }}>
-                    <b style={{ color: "var(--ink)" }}>{activeWhale.coin}</b> · {fmtK(activeWhale.ntl)} · {px(activeWhale.px)}
-                  </div>
-                )}
-              </div>
             </div>
 
             <div ref={arenaRef} className="arena">
@@ -689,29 +638,29 @@ export default function App() {
               <div ref={setPanel("aposta")} data-panel="aposta" className={focusClass("aposta")}>
                 <div className="head">
                   <span className="title">Tamanho da aposta</span>
-                  <span className="sub">{snap ? Math.round(inPlay) + "% da carteira" : "—"}</span>
+                  <span className="sub">{feedReady ? Math.round(inPlay) + "% da carteira" : "—"}</span>
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                   <svg viewBox="0 0 96 96" width="84" height="84">
                     <circle cx="48" cy="48" r="40" fill="none" stroke="var(--track)" strokeWidth="6" />
                     <circle cx="48" cy="48" r="40" fill="none" stroke="#2563EB" strokeWidth="6" strokeLinecap="round" strokeDasharray={(ringPct / 100) * 251 + " 260"} transform="rotate(-90 48 48)" />
                     <circle cx="48" cy="48" r="30" fill="var(--tile)" stroke="var(--line)" />
-                    <text x="48" y="46" textAnchor="middle" fontSize="13" fontWeight="800" fill="var(--ink)">{snap ? Math.round(inPlay) + "%" : "—"}</text>
+                    <text x="48" y="46" textAnchor="middle" fontSize="13" fontWeight="800" fill="var(--ink)">{feedReady ? Math.round(inPlay) + "%" : "—"}</text>
                     <text x="48" y="58" textAnchor="middle" fontSize="7.5" fontWeight="700" fill="var(--muted)">da carteira</text>
                   </svg>
                   <div style={{ minWidth: 0 }}>
                     <div className="mono" style={{ fontSize: 10, color: "var(--muted)" }}>Margem em uso</div>
-                    <div style={{ fontSize: 21, fontWeight: 900 }}>{snap ? usd(marginUsed) : "—"}</div>
+                    <div style={{ fontSize: 21, fontWeight: 900 }}>{feedReady ? usd(marginUsed) : "—"}</div>
                     <div className="mono" style={{ fontSize: 11, marginTop: 3 }}>
                       PNL aberto{" "}
-                      <b style={{ color: unreal >= 0 ? "#10B981" : "#EF4444" }}>{snap ? signedUsd(unreal) : "—"}</b>
+                      <b style={{ color: unreal >= 0 ? "#10B981" : "#EF4444" }}>{feedReady ? signedUsd(unreal) : "—"}</b>
                     </div>
                     <div className="mono" style={{ fontSize: 10, color: "var(--muted)", marginTop: 2 }}>
-                      carteira {snap ? usd(snap.spot ?? 0) : "—"}
+                      carteira {feedReady && snap?.equity != null ? usd(snap.equity) : "—"}
                     </div>
-                    {lastOpen && (
+                    {lastTrade && (
                       <div className="mono" style={{ fontSize: 10, color: "var(--muted)", marginTop: 3 }}>
-                        última entrada {usd(lastOpen.sz * lastOpen.px)} · {lastOpen.coin}
+                        última saída {lastTrade.coin} · {signedUsd(lastTrade.pnl)}
                       </div>
                     )}
                   </div>
@@ -730,7 +679,7 @@ export default function App() {
               <div ref={setPanel("graficos")} data-panel="graficos" className={focusClass("graficos")}>
                 <div className="head">
                   <span className="title">Gráficos rápidos</span>
-                  <span className="sub">velas 15m · {positions.length} abertas</span>
+                  <span className="sub">velas 1m · {positions.length} abertas</span>
                 </div>
                 <div className="charts">
                   {fastCoins.map((p, idx) => {
@@ -792,7 +741,7 @@ export default function App() {
         <div className="card" style={{ marginTop: 12 }}>
           <div className="head">
             <span className="title">Posições abertas na OKX</span>
-            <span className="sub">{positions.length} abertas · aberto {signedUsd(unreal)}</span>
+            <span className="sub">{feedReady ? positions.length : "—"} abertas · aberto {feedReady ? signedUsd(unreal) : "—"}</span>
           </div>
           <div className="pos-cards">
             {positions.map((p) => <PosCard key={p.coin} p={p} />)}
@@ -829,9 +778,9 @@ export default function App() {
         </div>
 
         <div className="foot">
-          Painel pessoal de acompanhamento do CRIPTO BOT 7, somente leitura. Os números vêm da conta pública na Hyperliquid e se atualizam sozinhos.
-          Última leitura {snap?.at ? brt(snap.at) + " (Brasília)" : "ainda não chegou"}.
-          Não é um produto oficial da Hyperliquid. Taxa de acerto desde 30/12/2026 22:38, horário de Brasília.
+          Painel pessoal de acompanhamento do CRIPTO BOT 7, somente leitura. Os números vêm do feed da OKX publicado pelo bot e se atualizam sozinhos.
+          Última leitura {snap?.feedAt ? brt(snap.feedAt) + " (Brasília)" : "ainda não chegou"}.
+          Não é um produto oficial da OKX. Taxa de acerto desde 01/01/2027 21:08, horário de Brasília.
         </div>
       </div>
       </div>

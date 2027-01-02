@@ -1,7 +1,4 @@
-export const ACCOUNT = "0x5f391324837EE99d4753893DE44275A3c154dBb3";
-export const BOT_START = Date.parse("2026-12-30T22:38:00-03:00");
-export const INFO_URL = "https://api.hyperliquid.xyz/info";
-export const WS_URL = "wss://api.hyperliquid.xyz/ws";
+export const BOT_START = Date.parse("2027-01-01T21:08:00-03:00");
 
 export function saoPauloParts(ms: number): { y: number; m: number; d: number; hh: number; mm: number; ss: number } {
   const fmt = new Intl.DateTimeFormat("en-GB", {
