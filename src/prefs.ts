@@ -13,7 +13,7 @@ export function readPolvo(): boolean {
     if (v === "0") return false;
     if (v === "1") return true;
   } catch { /* ignore quota / private mode */ }
-  return true;
+  return false;
 }
 
 export function readTheme(): Theme {

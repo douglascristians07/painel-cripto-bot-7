@@ -7,6 +7,7 @@ import { OctopusLayer, type PanelId } from "./Octopus";
 import { applyChrome, LAYOUT_KEY, POLVO_KEY, readLayout, readPolvo, readStackCut, readTheme, THEME_KEY, writePref, writeStackCut, type Layout, type Theme } from "./prefs";
 import { SettingsButton, SettingsPanel } from "./Settings";
 import { ClosedTradesSheet } from "./ClosedTrades";
+import { downloadReport } from "./report";
 
 function CoinBadge({ coin, size = 24 }: { coin: string; size?: number }) {
   const [bg, fg, glyph] = coinStyle(coin);
@@ -350,6 +351,12 @@ export default function App() {
   const tradeCount = snap?.stats?.trades ?? closed.length;
   const winRate = snap?.stats?.winRate ?? (closed.length ? Math.round((wins / closed.length) * 100) : 0);
   const stackClosed = useMemo(() => closed.filter((c) => c.t >= stackCut), [closed, stackCut]);
+  const placarTrades = useMemo(() => (snap?.trades ?? []).filter((t) => t.t >= stackCut), [snap, stackCut]);
+  const placarGains = placarTrades.filter((t) => t.reason === "alvo" || t.result === "gain").length;
+  const placarStops = placarTrades.filter((t) => t.reason === "stop" || t.result === "stop").length;
+  const placarWins = placarTrades.filter((t) => t.pnl > 0).length;
+  const placarLosses = placarTrades.filter((t) => t.pnl <= 0).length;
+  const placarRate = placarTrades.length ? Math.round((placarWins / placarTrades.length) * 100) : 0;
   const totalWon = stackClosed.filter((c) => c.pnl - c.fee > 0).reduce((s, c) => s + c.pnl - c.fee, 0);
   const totalLost = stackClosed.filter((c) => c.pnl - c.fee <= 0).reduce((s, c) => s + c.pnl - c.fee, 0);
   const todayNet = (() => {
@@ -502,7 +509,17 @@ export default function App() {
               OKX · disponível {snap?.available == null ? "—" : usd(snap.available)}
             </div>
           </div>
-          <HeroChart pts={equity} labels={equityLabels} />
+          <div className="hero-chart-wrap">
+            <button
+              type="button"
+              className="report-btn"
+              disabled={!feedReady || !snap}
+              onClick={() => { if (snap) void downloadReport(snap, stackCut); }}
+            >
+              Baixar relatório
+            </button>
+            <HeroChart pts={equity} labels={equityLabels} />
+          </div>
           <div className="stats">
             <div><span>acertos</span><b data-octo-num="acertos">{feedReady ? wins : "—"}<span style={{ color: "#A1AAB6", fontWeight: 600 }}>/{feedReady ? tradeCount : "—"}</span></b></div>
             <div><span>taxa</span><b data-octo-num="taxa">{feedReady && tradeCount ? winRate + "%" : "—"}</b></div>
@@ -620,6 +637,20 @@ export default function App() {
                 </div>
               </div>
 
+              <div ref={setPanel("placar")} data-panel="placar" className={focusClass("placar")}>
+                <div className="head">
+                  <span className="title">Placar</span>
+                  <span className="sub">{feedReady ? placarTrades.length + " operações" : "—"}</span>
+                </div>
+                <div className="placar">
+                  <div><span>Gains</span><b className="good">{feedReady ? placarGains : "—"}</b></div>
+                  <div><span>Stops</span><b className="bad">{feedReady ? placarStops : "—"}</b></div>
+                  <div><span>Acertos</span><b className="good">{feedReady ? placarWins : "—"}</b></div>
+                  <div><span>Erros</span><b className="bad">{feedReady ? placarLosses : "—"}</b></div>
+                  <div className="placar-rate"><span>Taxa</span><b>{feedReady && placarTrades.length ? placarRate + "%" : "—"}</b></div>
+                </div>
+              </div>
+
             </div>
 
             <div ref={arenaRef} className="arena">
@@ -686,12 +717,12 @@ export default function App() {
                   <span className="sub">{feedReady ? Math.round(inPlay) + "% da carteira" : "—"}</span>
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                  <svg viewBox="0 0 96 96" width="84" height="84">
-                    <circle cx="48" cy="48" r="40" fill="none" stroke="var(--track)" strokeWidth="6" />
-                    <circle cx="48" cy="48" r="40" fill="none" stroke="#2563EB" strokeWidth="6" strokeLinecap="round" strokeDasharray={(ringPct / 100) * 251 + " 260"} transform="rotate(-90 48 48)" />
+                  <svg className="aposta-gauge" viewBox="0 0 96 96" width="168" height="168">
+                    <circle cx="48" cy="48" r="40" fill="none" stroke="var(--track)" strokeWidth="7" />
+                    <circle cx="48" cy="48" r="40" fill="none" stroke="#2563EB" strokeWidth="7" strokeLinecap="round" strokeDasharray={(ringPct / 100) * 251 + " 260"} transform="rotate(-90 48 48)" />
                     <circle cx="48" cy="48" r="30" fill="var(--tile)" stroke="var(--line)" />
-                    <text x="48" y="46" textAnchor="middle" fontSize="13" fontWeight="800" fill="var(--ink)">{feedReady ? Math.round(inPlay) + "%" : "—"}</text>
-                    <text x="48" y="58" textAnchor="middle" fontSize="7.5" fontWeight="700" fill="var(--muted)">da carteira</text>
+                    <text x="48" y="46" textAnchor="middle" fontSize="16" fontWeight="800" fill="var(--ink)">{feedReady ? Math.round(inPlay) + "%" : "—"}</text>
+                    <text x="48" y="60" textAnchor="middle" fontSize="8" fontWeight="700" fill="var(--muted)">da carteira</text>
                   </svg>
                   <div style={{ minWidth: 0 }}>
                     <div className="mono" style={{ fontSize: 10, color: "var(--muted)" }}>Margem em uso</div>

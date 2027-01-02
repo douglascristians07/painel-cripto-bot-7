@@ -244,6 +244,25 @@ body {
 }
 .octo-press { filter: brightness(0.96); }
 .octo-tilt { transition: transform 180ms ease; }
+.hero-chart-wrap { min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
+.report-btn {
+  align-self: flex-end;
+  border: 1px solid var(--line);
+  background: var(--tile);
+  color: var(--ink);
+  border-radius: 10px;
+  padding: 7px 12px;
+  font-weight: 800;
+  font-size: 13px;
+  cursor: pointer;
+}
+.report-btn:disabled { opacity: 0.5; cursor: default; }
+.placar { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.placar div { background: var(--tile); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }
+.placar span { font-size: 12px; color: var(--muted); font-weight: 700; }
+.placar b { font-size: 28px; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
+.placar-rate { grid-column: 1 / -1; }
+.aposta-gauge { flex: 0 0 auto; }
 .hero-chart { position: relative; min-width: 0; }
 .chart-tip {
   position: absolute;

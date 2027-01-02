@@ -28,6 +28,9 @@ export type Closed = {
 export type ClosedTrade = Closed & {
   side: "long" | "short" | "";
   entry: number | null;
+  lev: number;
+  openedAt: number;
+  result: string;
 };
 
 export type WatchCoin = {
@@ -498,6 +501,9 @@ export class LiveFeed {
       reason,
       side: side === "short" ? "short" : side === "long" ? "long" : "",
       entry: numOrNull(t.entry),
+      lev: num(t.leverage),
+      openedAt: parseTime(t.opened_at),
+      result,
     };
   }
 
