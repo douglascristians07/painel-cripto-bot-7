@@ -932,13 +932,17 @@ export default function App() {
                 </div>
                 <div className="charts">
                   {(["1m", "5m", "30m"] as const).map((bar) => {
-                    const ohlc = chartBars[bar].slice(-40);
-                    const closes = chartBars[bar].map((c) => c[3]);
-                    const sma8 = smaSeries(closes, 8).slice(-40);
-                    const sma21 = smaSeries(closes, 21).slice(-40);
+                    const all = chartBars[bar];
+                    const ohlc = all.slice(-22);
+                    const closes = all.map((c) => c[3]);
+                    const sma8 = smaSeries(closes, 8).slice(-22);
+                    const sma21 = smaSeries(closes, 21).slice(-22);
+                    const last = ohlc[ohlc.length - 1];
+                    const ch = chartPos?.entry && last
+                      ? ((last[3] - chartPos.entry) / chartPos.entry) * 100 * (chartPos.szi < 0 ? -1 : 1)
+                      : null;
                     return (
                       <div key={bar} className="chartlet">
-                        <div className="chart-bar">{bar}</div>
                         <Candles
                           ohlc={ohlc}
                           entry={chartPos?.entry}
@@ -946,8 +950,17 @@ export default function App() {
                           alvo={chartPos?.alvo}
                           sma8={sma8}
                           sma21={sma21}
-                          h={108}
+                          h={86}
                         />
+                        <div className="chart-foot">
+                          <span className="chart-foot-coin">
+                            <CoinBadge coin={chartCoin} size={18} />
+                            <b>{bar}</b>
+                          </span>
+                          <span className="mono" style={{ fontWeight: 800, fontSize: 11.5, color: (ch ?? 0) >= 0 ? "#10B981" : "#EF4444" }}>
+                            {ch == null ? "—" : signedPct(ch)}
+                          </span>
+                        </div>
                       </div>
                     );
                   })}
